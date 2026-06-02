@@ -1,0 +1,73 @@
+# Cobalt self-hosted media downloader — runs on the always-on Mac mini.
+#
+# Cobalt fetches the audio/video for an Instagram Reel or TikTok URL from a
+# RESIDENTIAL IP (the home connection), which the platforms don't block the way
+# they block Vercel's datacenter IPs. The Mise import backend calls this to get
+# the spoken audio for narrated recipes (→ Whisper → Claude).
+#
+# Exposed to the internet via Tailscale Funnel on a DEDICATED port (8443) so it
+# coexists with openclaw, which owns the default 443 slot:
+#   tailscale funnel --bg --https=8443 9000   →   https://jordans-mac-mini.tail57dfab.ts.net:8443
+# Auth is required: clients send  Authorization: Api-Key <uuid>  (see keys.json).
+#
+# NOTE on keys.json + the seed-keys service:
+#   Docker-for-Mac can't fs.watch() a bind-mounted file (EIO), and cobalt
+#   watches its keys file — so a direct ./keys.json mount crashes it on boot.
+#   Instead, the one-shot seed-keys service copies keys.json into a Linux named
+#   volume (cobalt-config) where watching works. Re-seed after editing the key
+#   with:  docker compose up -d --force-recreate seed-keys cobalt-api
+#
+# Manage:  docker compose up -d  |  docker compose logs -f  |  docker compose pull && docker compose up -d
+
+services:
+  # One-shot: copies keys.json off the macOS bind mount (reads work; only
+  # file-WATCHING fails there) into a Linux named volume. Runs, copies, exits 0.
+  seed-keys:
+    image: alpine:3
+    command: ["sh", "-c", "cp /src/keys.json /config/keys.json && echo 'keys seeded'"]
+    restart: "no"
+    volumes:
+      - ./keys.json:/src/keys.json:ro
+      - cobalt-config:/config
+
+  cobalt-api:
+    image: ghcr.io/imputnet/cobalt:11
+    init: true
+    read_only: true
+    restart: unless-stopped
+    container_name: cobalt-api
+    depends_on:
+      seed-keys:
+        condition: service_completed_successfully
+
+    ports:
+      - "9000:9000/tcp"
+
+    environment:
+      # Must match the public Funnel URL (incl. :8443) so the tunnel links
+      # cobalt returns are publicly fetchable (Vercel downloads them).
+      API_URL: "https://jordans-mac-mini.tail57dfab.ts.net:8443/"
+      # Require an API key on every request (keys.json, via the named volume).
+      API_AUTH_REQUIRED: "1"
+      API_KEY_URL: "file:///config/keys.json"
+      # Modest limits — this only serves Mise imports, not the public.
+      RATELIMIT_MAX: "30"
+      DURATION_LIMIT: "1200"
+
+    volumes:
+      - cobalt-config:/config:ro
+
+    labels:
+      - com.centurylinklabs.watchtower.scope=cobalt
+
+  # Auto-updates the cobalt image every 15 min so it keeps pace with
+  # Instagram/TikTok format changes without manual intervention.
+  watchtower:
+    image: ghcr.io/containrrr/watchtower
+    restart: unless-stopped
+    command: --cleanup --scope cobalt --interval 900 --include-restarting
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  cobalt-config:

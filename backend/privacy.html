@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mise — Privacy Policy</title>
+  <style>
+    :root {
+      --bg: #faf7f2;
+      --surface: #fff;
+      --text: #1f1d1a;
+      --muted: #6e6a63;
+      --accent: #c2410c;
+      --border: #ebe6dd;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
+    body {
+      font: 16px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+      -webkit-text-size-adjust: 100%;
+    }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 48px 24px 96px;
+    }
+    header { margin-bottom: 32px; }
+    h1 {
+      font: 600 34px/1.1 ui-serif, "New York", "Georgia", serif;
+      margin: 0 0 8px;
+      letter-spacing: -0.5px;
+    }
+    .lede { color: var(--muted); margin: 0; }
+    h2 {
+      font: 600 20px/1.3 ui-serif, "New York", "Georgia", serif;
+      margin: 40px 0 12px;
+      letter-spacing: -0.2px;
+    }
+    h3 {
+      font: 600 16px/1.3 -apple-system, BlinkMacSystemFont, sans-serif;
+      margin: 24px 0 8px;
+    }
+    p, ul { margin: 0 0 14px; }
+    ul { padding-left: 22px; }
+    li { margin-bottom: 6px; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 24px;
+      margin: 24px 0;
+    }
+    .meta {
+      color: var(--muted);
+      font-size: 13px;
+      margin-top: 48px;
+      border-top: 1px solid var(--border);
+      padding-top: 16px;
+    }
+    strong { font-weight: 600; }
+    code {
+      font: 13px ui-monospace, "SF Mono", Menlo, monospace;
+      background: #f1ece2;
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Privacy Policy</h1>
+      <p class="lede">How Mise handles your recipes, groceries, and meal plans.</p>
+    </header>
+
+    <div class="card">
+      <p><strong>Short version.</strong> Mise stores your recipes, grocery lists, and meal plans in <em>your own iCloud account</em>. We do not run user accounts, do not track you, do not show ads, and do not sell or share your personal data. The only data that leaves your device goes to a small, single-purpose backend that helps with recipe import, AI tagging, and grocery categorisation — described below.</p>
+    </div>
+
+    <h2>What Mise stores</h2>
+    <p>The following data is created by you in the app and stored in your private iCloud database (the same one your other iCloud apps use). It is governed by <a href="https://www.apple.com/legal/privacy/" rel="noopener">Apple's privacy policy</a>, not ours, and Apple — not us — controls the storage and access keys.</p>
+    <ul>
+      <li>Recipes (titles, descriptions, ingredients, steps, tags, ratings, source URLs)</li>
+      <li>Recipe photos you attach (stored as iCloud assets)</li>
+      <li>Categories you create</li>
+      <li>Grocery items, including check state and supermarket sections</li>
+      <li>Meal plan entries</li>
+    </ul>
+    <p>If you use iCloud Sharing to share a recipe library with someone, only that person sees the shared records — and only because iCloud Sharing grants them access. We never see them.</p>
+
+    <h2>What leaves your device</h2>
+    <p>To support recipe import and AI features, the app sends specific information to our backend at <code>mise-vert.vercel.app</code>. The backend acts purely as a proxy: it forwards the relevant text to the third-party services listed below, returns the result to your device, and does not retain a copy.</p>
+
+    <h3>Recipe import</h3>
+    <p>When you import a recipe from a URL or share-sheet link, the app sends the source URL and any caption or page text to our backend. The backend fetches the page, optionally transcribes any video/audio, and uses an AI model to extract a structured recipe. The original URL and extracted text are sent to <strong>Anthropic</strong> (Claude) for extraction. Video transcripts may be produced using <strong>OpenAI Whisper</strong>.</p>
+
+    <h3>AI tag suggestions</h3>
+    <p>When you ask for tag suggestions, the recipe's title, ingredients, and steps are sent to <strong>Anthropic</strong> to produce a short list of relevant tags.</p>
+
+    <h3>Grocery categorisation</h3>
+    <p>When you tap "Sort with AI" on your grocery list, the item names (e.g. "yellow onion") are sent to <strong>Anthropic</strong> to be matched to supermarket aisles. Item quantities, check state, or other list metadata are not sent.</p>
+
+    <h3>Recipe images</h3>
+    <p>When importing a recipe that has no photo, the app may request a stock cover image. The recipe title and a short search query are sent to our backend, which queries <strong>Unsplash</strong> for a public stock image and returns the result.</p>
+
+    <h2>Third parties we use</h2>
+    <ul>
+      <li><strong>Apple iCloud</strong> — primary storage for your library. See <a href="https://www.apple.com/legal/privacy/" rel="noopener">Apple's privacy policy</a>.</li>
+      <li><strong>Vercel</strong> — hosts our backend. Standard HTTP request logs may be retained per Vercel's policies. See <a href="https://vercel.com/legal/privacy-policy" rel="noopener">Vercel's privacy policy</a>.</li>
+      <li><strong>Anthropic</strong> — processes recipe text for extraction, tagging, and categorisation. See <a href="https://www.anthropic.com/legal/privacy" rel="noopener">Anthropic's privacy policy</a>.</li>
+      <li><strong>OpenAI</strong> — used only for transcription of imported video audio. See <a href="https://openai.com/policies/privacy-policy" rel="noopener">OpenAI's privacy policy</a>.</li>
+      <li><strong>Unsplash</strong> — supplies stock cover images for recipe imports. See <a href="https://unsplash.com/privacy" rel="noopener">Unsplash's privacy policy</a>.</li>
+      <li><strong>Instagram</strong> — when you import a recipe from an Instagram URL, the backend retrieves the public post the same way a browser would. We do not authenticate, log in, or access any private content.</li>
+    </ul>
+
+    <h2>What Mise does <em>not</em> do</h2>
+    <ul>
+      <li>No user accounts. Identity is your Apple ID; we never see it.</li>
+      <li>No analytics, tracking SDKs, advertising identifiers, or behavioural profiling.</li>
+      <li>No location, camera, microphone, contacts, or calendar access.</li>
+      <li>No selling, renting, or sharing of personal data with anyone outside the third parties listed above, and only for the purposes described.</li>
+      <li>No persistent server-side log of the recipe text you send to the backend.</li>
+    </ul>
+
+    <h2>Photos</h2>
+    <p>If you attach a photo to a recipe, Mise asks the system Photo Picker to hand the chosen image to the app. The image is stored in your iCloud library alongside the recipe. The app never reads photos you haven't selected and does not request full Photo Library access by default.</p>
+
+    <h2>Data retention &amp; deletion</h2>
+    <p>Because your library lives in your iCloud, deleting it is under your control: remove a recipe in the app to delete it from your iCloud database, or sign Mise out of iCloud in <em>Settings → [your name] → iCloud → Apps Using iCloud</em> to disconnect the data. Uninstalling the app removes the local cache from the device but does not delete the iCloud copy — that happens when you delete records inside the app or remove the data from iCloud directly.</p>
+    <p>Our backend does not retain recipe content, grocery items, or images after a request completes. Standard Vercel request logs (IP address, timestamp, route) follow Vercel's default retention.</p>
+
+    <h2>Children</h2>
+    <p>Mise is not directed at children under 13 and does not knowingly collect data from them.</p>
+
+    <h2>Changes to this policy</h2>
+    <p>If we change how Mise handles data, we will update this page and adjust the effective date below. Material changes will also be surfaced in-app where appropriate.</p>
+
+    <h2>Contact</h2>
+    <p>Questions, requests, or data-deletion concerns: <a href="mailto:jvadnais@mac.com">jvadnais@mac.com</a>.</p>
+
+    <p class="meta">Effective date: 31 May 2026</p>
+  </main>
+</body>
+</html>

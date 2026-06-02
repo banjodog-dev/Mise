@@ -1,0 +1,16 @@
+{
+  "name": "mise-backend",
+  "version": "1.0.0",
+  "description": "Mise recipe import & nutrition proxy — Vercel serverless functions",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "vercel dev",
+    "deploy": "vercel --prod"
+  },
+  "devDependencies": {
+    "vercel": "^37.0.0"
+  }
+}
