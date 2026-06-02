@@ -90,12 +90,12 @@ vercel --prod       # deploy
 
 ```bash
 # Test import (caption tier)
-curl -X POST https://mise.vercel.app/api/import \
+curl -X POST https://mise-vert.vercel.app/api/import \
   -H 'Content-Type: application/json' \
   -d '{"url": "https://www.instagram.com/p/EXAMPLE/"}'
 
 # Test nutrition
-curl -X POST https://mise.vercel.app/api/nutrition \
+curl -X POST https://mise-vert.vercel.app/api/nutrition \
   -H 'Content-Type: application/json' \
   -d '{"ingredients": [{"name": "chicken breast", "quantity": 200, "unit": "g"}]}'
 ```
@@ -104,9 +104,9 @@ curl -X POST https://mise.vercel.app/api/nutrition \
 
 Add an Xcode build setting or scheme environment variable:
 ```
-MISE_API_URL = https://mise.vercel.app
+MISE_API_URL = https://mise-vert.vercel.app
 ```
-Or update the hardcoded fallback in `ImportService.swift` and `NutritionService.swift`.
+Or update the hardcoded fallback in `ImportService.swift`, `GroceryService.swift`, and `RecipeDetailViewModel.swift`.
 
 ---
 
