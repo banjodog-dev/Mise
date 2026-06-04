@@ -112,7 +112,7 @@ final class CloudKitService: ObservableObject {
     @Published private(set) var sharedLibraryAvailable = false
 
     /// Owner side: a summary of who this user's own library is shared with
-    /// ("Ryan", "Ryan and Sam", "2 people"), or nil when it isn't shared.
+    /// (a participant's name, "2 people", etc.), or nil when it isn't shared.
     @Published private(set) var libraryShareSummary: String?
 
     // MARK: Private
@@ -364,17 +364,17 @@ final class CloudKitService: ObservableObject {
         try await activeDB.deleteRecord(withID: recordID)
     }
 
-    // MARK: - CloudKit Sharing (Jordan → Ryan)
+    // MARK: - CloudKit Sharing (owner → participant)
 
     /// The CKShare title recipients see. Uses the user's name when set, so the
-    /// shared library reads e.g. "Jordan's Recipes" rather than something generic.
+    /// shared library reads "<name>'s Recipes" rather than something generic.
     private var shareTitle: String {
         let name = (UserDefaults.standard.string(forKey: CK.userDisplayNameKey) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? "Mise Recipes" : "\(name)'s Recipes"
     }
 
-    /// Fetch or create the CKShare for the shared zone. Call from Jordan's device only.
+    /// Fetch or create the CKShare for the shared zone. Call from the owner's device only.
     func fetchOrCreateShare() async throws -> CKShare {
         // Zone-wide shares always have this fixed record name in the zone.
         let zoneShareID = CKRecord.ID(recordName: CKRecordNameZoneWideShare, zoneID: CK.zoneID)
@@ -416,7 +416,7 @@ final class CloudKitService: ObservableObject {
         return ckShare
     }
 
-    /// Present the CloudKit sharing UI. Call from Jordan's device.
+    /// Present the CloudKit sharing UI. Call from the owner's device.
     func presentSharingController(share: CKShare, from viewController: UIViewController) {
         let sharingController = UICloudSharingController(share: share, container: CK.container)
         sharingController.availablePermissions = [.allowReadWrite, .allowPrivate]
@@ -459,7 +459,7 @@ final class CloudKitService: ObservableObject {
         }
     }
 
-    // MARK: - Accept share (Ryan's device)
+    // MARK: - Accept share (participant's device)
 
     /// Call this from the app delegate / scene delegate when a universal link
     /// arrives. Accepting a share switches the user to the shared library and

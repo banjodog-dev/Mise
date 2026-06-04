@@ -1,6 +1,6 @@
 # Mise — iPhone Recipe App
 
-Import Instagram recipes, calculate macros, share with Ryan via CloudKit.
+Import Instagram recipes, calculate macros, share with a partner via CloudKit.
 
 ---
 
@@ -112,21 +112,21 @@ Or update the hardcoded fallback in `ImportService.swift`, `GroceryService.swift
 
 ## CloudKit sharing flow
 
-### Jordan's device (owner)
+### Owner's device
 
-1. Open Settings tab → "Share library with Ryan"
+1. Open Settings tab → "Share library"
 2. The app creates a `CKShare` for the `MiseSharedZone` zone.
-3. `UICloudSharingController` opens — invite Ryan by iCloud email.
-4. Ryan gets an email with an "Accept" link.
+3. `UICloudSharingController` opens — invite a participant by iCloud email.
+4. The participant gets an email with an "Accept" link.
 
-### Ryan's device (participant)
+### Participant's device
 
 1. Tapping the email link opens the app (universal link).
 2. The app calls `CKContainer.accept(_:)` with the share metadata.
 3. `CloudKitService.isShared` flips to `true`.
 4. All reads go to `sharedCloudDatabase` using the zone from the share.
 
-> **Important**: Deploy your CloudKit schema to Production (CloudKit Dashboard → Deploy to Production) before Ryan gets a build. Development schema is not visible to other users.
+> **Important**: Deploy your CloudKit schema to Production (CloudKit Dashboard → Deploy to Production) before a participant gets a build. Development schema is not visible to other users.
 
 ---
 
@@ -149,6 +149,6 @@ Or update the hardcoded fallback in `ImportService.swift`, `GroceryService.swift
 
 - **Instagram scraping breaks** — oEmbed is the most stable; HTML scrape is fragile. Log which tier succeeds.
 - **CKRecord field limit**: 1 MB/field. Ingredients/steps stored as JSON Data (not nested records). Images use `CKAsset`.
-- **Ryan's zone ID** must come from the `CKShare`, not `CKCurrentUserDefaultName`.
+- **The participant's zone ID** must come from the `CKShare`, not `CKCurrentUserDefaultName`.
 - **Vercel Pro** required for 60s function timeout.
-- **Deploy to Production** in CloudKit Dashboard before sharing with Ryan.
+- **Deploy to Production** in CloudKit Dashboard before sharing.

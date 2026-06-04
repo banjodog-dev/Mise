@@ -255,7 +255,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Mise/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Mise (New)";
+				INFOPLIST_KEY_CFBundleDisplayName = Mise;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.food-and-drink";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Mise uses the camera to photograph your dishes.";
@@ -297,7 +297,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Mise/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Mise (New)";
+				INFOPLIST_KEY_CFBundleDisplayName = Mise;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.food-and-drink";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Mise uses the camera to photograph your dishes.";
