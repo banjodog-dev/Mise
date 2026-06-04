@@ -31,7 +31,7 @@ Return ONLY valid JSON matching this schema (no markdown, no explanation):
 
 Rules:
 - If quantity is unclear, estimate a reasonable amount.
-- Units should be standardised (tbsp, tsp, cup, oz, g, ml, etc.).
+- Units should be standardised (Tbsp, tsp, cup, oz, g, ml, etc.).
 - If you cannot find a recipe in the text, return { "error": "no recipe found" }.
 - Do not hallucinate ingredients or steps not mentioned in the text.
 

@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import CloudKit
 
 enum LibrarySort: String, CaseIterable, Identifiable {
     case newestFirst, oldestFirst, titleAZ, titleZA, highestRated
@@ -50,6 +51,12 @@ final class RecipeLibraryViewModel: ObservableObject {
 
     // MARK: Services
     let cloudKit: CloudKitService
+
+    /// Re-entrancy guard for the one-time unit migration. `load()` fires from
+    /// several triggers (launch, foreground, account/zone changes) that can
+    /// overlap; this prevents two migration passes running concurrently. Safe to
+    /// read/write without locking because the VM is @MainActor.
+    private var isMigratingUnits = false
 
     init(cloudKit: CloudKitService) {
         self.cloudKit = cloudKit
@@ -180,6 +187,9 @@ final class RecipeLibraryViewModel: ObservableObject {
             (recipes, categories) = try await (r, c)
             LocalCache.save(recipes: recipes)
             LocalCache.save(categories: categories)
+            // Fire-and-forget so the spinner clears as soon as the fetch lands;
+            // the migration mutates `recipes` on the MainActor as it saves.
+            Task { await migrateTablespoonUnitsIfNeeded() }
         } catch {
             // Stay on the cached data the VM was hydrated with; only surface
             // the error if there's nothing cached to render.
@@ -213,6 +223,64 @@ final class RecipeLibraryViewModel: ObservableObject {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    // MARK: - One-time unit migration
+    //
+    // Older recipes were parsed with the unit "tbsp"; the parser now emits "Tbsp"
+    // (backend/lib/claude.js). This rewrites any existing ingredient whose unit
+    // is exactly "tbsp" to "Tbsp" and pushes the change back to CloudKit so it
+    // propagates across the user's devices. A cache-only fix would be undone by
+    // the next load(), which overwrites the cache with the server's copy — hence
+    // the round-trip through cloudKit.save (which uses .changedKeys, so only the
+    // ingredients field changes and images/other fields are preserved).
+    //
+    // Gated per library zone (own vs. shared) so it runs once per library and a
+    // zone switch migrates the newly-active library too. Idempotent regardless:
+    // a recipe with no "tbsp" units is skipped, so an extra pass is a no-op.
+    private func migrateTablespoonUnitsIfNeeded() async {
+        guard !isMigratingUnits else { return }
+        let flagKey = "unitMigration.tbspToTbsp.v1.\(cloudKit.activeZoneID.zoneName)"
+        guard !UserDefaults.standard.bool(forKey: flagKey) else { return }
+        isMigratingUnits = true
+        defer { isMigratingUnits = false }
+
+        // Collect the recipes needing a rewrite, replacing exactly "tbsp".
+        var pending: [Recipe] = []
+        for recipe in recipes where recipe.ingredients.contains(where: { $0.unit == "tbsp" }) {
+            var updated = recipe
+            for i in updated.ingredients.indices where updated.ingredients[i].unit == "tbsp" {
+                updated.ingredients[i].unit = "Tbsp"
+            }
+            pending.append(updated)
+        }
+
+        guard !pending.isEmpty else {
+            // Nothing to migrate in this library — mark done so future loads
+            // don't rescan.
+            UserDefaults.standard.set(true, forKey: flagKey)
+            return
+        }
+
+        var savedAll = true
+        for recipe in pending {
+            do {
+                let saved = try await cloudKit.save(recipe)
+                if let idx = recipes.firstIndex(where: { $0.id == saved.id }) {
+                    recipes[idx] = saved
+                }
+            } catch {
+                // e.g. a read-only partner record in a shared zone, or a transient
+                // CloudKit error. Leave the flag unset so the next launch retries.
+                savedAll = false
+                print("[Library] Unit migration save failed for \(recipe.id):", error)
+            }
+        }
+
+        LocalCache.save(recipes: recipes)
+        // Only mark complete once every changed recipe persisted, so a partial
+        // failure (offline mid-run) retries rather than silently leaving "tbsp".
+        if savedAll { UserDefaults.standard.set(true, forKey: flagKey) }
     }
 
     // MARK: - Push change handling
