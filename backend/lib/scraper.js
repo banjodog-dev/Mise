@@ -2,41 +2,111 @@
  * scraper.js — fetch a URL, find a schema.org/Recipe, and extract structured
  * recipe data via Claude. Falls back to running Claude over the page body.
  *
- * JSON-LD recipes are rendered to text and parsed by Claude (not a regex) so
- * ingredient/step formatting matches the caption and audio import paths.
+ * Backs two import paths: Tier 3 of api/import.js (a URL found inside a social
+ * caption) and direct website imports (a recipe-site link pasted straight in,
+ * e.g. NYT Cooking). JSON-LD recipes are rendered to text and parsed by Claude
+ * (not a regex) so ingredient/step formatting matches the caption and audio
+ * import paths. A representative image (JSON-LD image or og:image) is returned
+ * alongside, since a website import has no social thumbnail to fall back on.
  */
 
 const { claudeExtractRecipe } = require('./claude');
+const { htmlDecode } = require('./http');
 
-/**
- * @param {string} url
- * @returns {{ recipe: object, method: 'jsonld' | 'claude-body' }}
- */
-async function scrapeRecipeFromURL(url) {
+const SCRAPE_HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (compatible; MiseBot/1.0; +https://mise.app)',
+  Accept: 'text/html',
+};
+
+/** Fetch a page's HTML, throwing on a non-2xx response. */
+async function fetchPage(url) {
   const res = await fetch(url, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (compatible; MiseBot/1.0; +https://mise.app)',
-      Accept: 'text/html',
-    },
+    headers: SCRAPE_HEADERS,
     signal: AbortSignal.timeout(15000),
     redirect: 'follow',
   });
   if (!res.ok) throw new Error(`Scrape HTTP ${res.status} for ${url}`);
-  const html = await res.text();
+  return res.text();
+}
+
+/**
+ * @param {string} url
+ * @returns {{ recipe: object, method: 'jsonld' | 'claude-body', imageURL: string|null }}
+ */
+async function scrapeRecipeFromURL(url) {
+  const html = await fetchPage(url);
 
   // Prefer schema.org/Recipe JSON-LD, but hand it to Claude rather than
   // regex-parsing the ingredient strings.
   const jsonldRecipe = extractJSONLD(html);
+  const imageURL = extractImageURL(html, jsonldRecipe, url);
   if (jsonldRecipe) {
     console.log('[scraper] Found schema.org/Recipe JSON-LD at', url);
     const recipe = await claudeExtractRecipe(jsonldToText(jsonldRecipe));
-    return { recipe, method: 'jsonld' };
+    return { recipe, method: 'jsonld', imageURL };
   }
 
   // No JSON-LD: run Claude over the stripped page body.
   console.log('[scraper] No JSON-LD; sending body to Claude:', url);
   const recipe = await claudeExtractRecipe(stripHTML(html));
-  return { recipe, method: 'claude-body' };
+  return { recipe, method: 'claude-body', imageURL };
+}
+
+/**
+ * Fetch a page and return its best representative image URL (or null). Backs
+ * the recipe editor's "Fetch Image" action for recipes imported from a website,
+ * mirroring what api/thumbnail.js does for Instagram/TikTok posts.
+ * @param {string} url
+ * @returns {Promise<string|null>}
+ */
+async function scrapeImageFromURL(url) {
+  const html = await fetchPage(url);
+  return extractImageURL(html, extractJSONLD(html), url);
+}
+
+/**
+ * Pick a representative image for a page: the JSON-LD recipe image if present,
+ * otherwise the page's og:image / twitter:image. Returns an absolute URL (any
+ * relative or protocol-relative link is resolved against the page URL) or null.
+ */
+function extractImageURL(html, jsonldRecipe, baseURL) {
+  const raw = (jsonldRecipe && normalizeSchemaImage(jsonldRecipe.image)) || ogImage(html);
+  if (!raw) return null;
+  try {
+    return new URL(htmlDecode(raw), baseURL).href;
+  } catch {
+    return null;
+  }
+}
+
+/** schema.org image is a string, an array, or an ImageObject ({ url }). */
+function normalizeSchemaImage(image) {
+  if (!image) return null;
+  if (typeof image === 'string') return image;
+  if (Array.isArray(image)) {
+    for (const entry of image) {
+      const url = normalizeSchemaImage(entry);
+      if (url) return url;
+    }
+    return null;
+  }
+  if (typeof image === 'object') return typeof image.url === 'string' ? image.url : null;
+  return null;
+}
+
+/** First og:image (or twitter:image) URL in the page head, with the content
+ *  attribute on either side of the property/name attribute. */
+function ogImage(html) {
+  const patterns = [
+    /<meta[^>]+(?:property|name)=["']og:image(?::url)?["'][^>]+content=["']([^"']+)["']/i,
+    /<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:image(?::url)?["']/i,
+    /<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i,
+  ];
+  for (const re of patterns) {
+    const match = html.match(re);
+    if (match) return match[1];
+  }
+  return null;
 }
 
 function extractJSONLD(html) {
@@ -111,4 +181,4 @@ function stripHTML(html) {
     .slice(0, 12000);
 }
 
-module.exports = { scrapeRecipeFromURL };
+module.exports = { scrapeRecipeFromURL, scrapeImageFromURL };

@@ -1,13 +1,19 @@
 /**
- * api/import.js — 3-tier recipe import orchestrator (Instagram + TikTok).
+ * api/import.js — recipe import orchestrator.
  *
  * POST { url: string } → { recipe, source }
  *
- * Tier 1: caption → Claude extraction
- * Tier 2: reel/video audio → Whisper → Claude extraction
- * Tier 3: URLs in caption → scrape for schema.org/Recipe (or Claude on body)
+ * Instagram / TikTok posts go through a 3-tier flow:
+ *   Tier 1: caption → Claude extraction
+ *   Tier 2: reel/video audio → Whisper → Claude extraction
+ *   Tier 3: URLs in caption → scrape for schema.org/Recipe (or Claude on body)
  *
- * Image: uses the post thumbnail (photo or video cover); Unsplash fallback.
+ * Any other URL (a recipe site pasted straight in, e.g. NYT Cooking) is treated
+ * as a direct website import: the same scraper that powers Tier 3 runs against
+ * the pasted URL. → { source: 'website' }
+ *
+ * Image: uses the post thumbnail (photo or video cover) for social posts, or
+ * the page's JSON-LD/og:image for website imports; Unsplash is the last resort.
  */
 
 const { platformFor } = require('../lib/platforms');
@@ -29,9 +35,63 @@ async function bestImage({ thumbnailUrl, recipeTitle }) {
   if (thumbnailUrl) {
     return decodeEntities(thumbnailUrl);
   }
-  console.log('[import] No Instagram thumbnail; searching Unsplash for:', recipeTitle);
+  console.log('[import] No thumbnail; searching Unsplash for:', recipeTitle);
   const unsplash = await searchFoodPhoto(recipeTitle);
   return unsplash || null;
+}
+
+/** Block obvious SSRF targets. Since a website import fetches a URL the user
+ *  supplies directly, refuse localhost and private/link-local hosts so the
+ *  scraper can't be pointed at internal services. Not a full guard (no DNS
+ *  resolution), just the cheap, high-value literal cases. */
+function isBlockedHost(hostname) {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, ''); // strip IPv6 brackets
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return true;
+  if (host === '::1' || host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd')) return true;
+  const v4 = host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) {
+    const [a, b] = v4.slice(1).map(Number);
+    if (a === 127 || a === 10 || a === 0) return true;            // loopback / private / this-host
+    if (a === 169 && b === 254) return true;                       // link-local (cloud metadata)
+    if (a === 192 && b === 168) return true;                       // private
+    if (a === 172 && b >= 16 && b <= 31) return true;              // private
+  }
+  return false;
+}
+
+/** Direct import from a recipe website (NYT Cooking, AllRecipes, a food blog,
+ *  …) — any URL that isn't a supported social platform. Runs the same scraper
+ *  used by Tier 3 (schema.org/Recipe JSON-LD, with a Claude-on-body fallback)
+ *  straight against the pasted URL, and uses the page's own image. */
+async function importFromWebsite(url, res) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return res.status(400).json({ error: 'Enter a valid recipe link.' });
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return res.status(400).json({ error: 'Recipe links must start with http:// or https://.' });
+  }
+  if (isBlockedHost(parsed.hostname)) {
+    return res.status(400).json({ error: 'That link points to a private address and can\'t be imported.' });
+  }
+
+  try {
+    console.log('[import] Website import:', url);
+    const { recipe, method, imageURL } = await scrapeRecipeFromURL(url);
+    recipe.imageURL = await bestImage({ thumbnailUrl: imageURL, recipeTitle: recipe.title });
+    recipe.sourceURL = url;
+    recipe.videoURL = null;
+    console.log('[import] Website import success via', method);
+    return res.status(200).json({ recipe, source: 'website' });
+  } catch (err) {
+    console.warn('[import] Website import failed:', err.message);
+    return res.status(422).json({
+      error: "Couldn't find a recipe at that link.",
+      details: [err.message],
+    });
+  }
 }
 
 export default async function handler(req, res) {
@@ -44,9 +104,11 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Missing or invalid "url" field' });
   }
 
+  // Anything that isn't a recognised social platform is treated as a direct
+  // recipe-site link and handed straight to the scraper.
   const platform = platformFor(url);
   if (!platform) {
-    return res.status(400).json({ error: 'URL must be from instagram.com or tiktok.com' });
+    return importFromWebsite(url, res);
   }
 
   const errors = [];
@@ -114,8 +176,9 @@ export default async function handler(req, res) {
       for (const externalURL of urls.slice(0, 3)) {
         try {
           console.log('[import] Tier 3: scraping', externalURL);
-          const { recipe, method } = await scrapeRecipeFromURL(externalURL);
-          recipe.imageURL = await bestImage({ thumbnailUrl, recipeTitle: recipe.title });
+          const { recipe, method, imageURL: scrapedImage } = await scrapeRecipeFromURL(externalURL);
+          // Prefer the post's own thumbnail; fall back to the linked site's image.
+          recipe.imageURL = await bestImage({ thumbnailUrl: thumbnailUrl || scrapedImage, recipeTitle: recipe.title });
           recipe.sourceURL = externalURL;
           recipe.videoURL = videoUrl;
           console.log('[import] Tier 3 success via', method);

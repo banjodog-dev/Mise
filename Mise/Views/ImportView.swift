@@ -12,10 +12,10 @@ struct ImportView: View {
             VStack(spacing: 24) {
                 // URL input
                 VStack(alignment: .leading, spacing: 8) {
-                    Label("Instagram or TikTok URL", systemImage: "link")
+                    Label("Recipe URL", systemImage: "link")
                         .font(.headline)
                     HStack {
-                        TextField("Paste an Instagram or TikTok link", text: $vm.urlText)
+                        TextField("Paste a link — Instagram, TikTok, or a recipe site", text: $vm.urlText)
                             .keyboardType(.URL)
                             .autocorrectionDisabled()
                             .textInputAutocapitalization(.never)
@@ -119,7 +119,7 @@ struct ImportView: View {
         switch source {
         case "caption": return "caption"
         case "audio":   return "audio transcription"
-        case "website": return "linked website"
+        case "website": return "the website"
         default:        return source
         }
     }

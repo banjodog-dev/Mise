@@ -4,12 +4,10 @@ import UniformTypeIdentifiers
 import CloudKit
 
 /// Entry point for the Share Extension.
-/// Receives an Instagram or TikTok URL from the system share sheet, validates
-/// it, and presents ShareImportView via a UIHostingController.
+/// Receives a recipe URL from the system share sheet — an Instagram or TikTok
+/// post, or any recipe-site link — validates it, and presents ShareImportView
+/// via a UIHostingController. The backend decides how to extract the recipe.
 final class ShareViewController: UIViewController {
-
-    /// Hosts the share extension can import from.
-    private static let supportedHosts = ["instagram.com", "tiktok.com"]
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -19,7 +17,7 @@ final class ShareViewController: UIViewController {
                 if let url {
                     self.presentImportUI(for: url)
                 } else {
-                    self.completeWithError("This share extension only supports Instagram and TikTok links.")
+                    self.completeWithError("Share a recipe link — an Instagram or TikTok post, or a recipe website.")
                 }
             }
         }
@@ -50,8 +48,8 @@ final class ShareViewController: UIViewController {
     }
 
     private static func isSupported(_ url: URL) -> Bool {
-        guard let host = url.host else { return false }
-        return supportedHosts.contains { host.contains($0) }
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        return scheme == "http" || scheme == "https"
     }
 
     // MARK: - Present SwiftUI import UI
