@@ -23,7 +23,7 @@ const SYSTEM_PROMPT = `You label recipes with short tags. You are given a list o
 
 Tag rules:
 - Give each recipe 1-5 short, lowercase tags describing its prep style, dietary attributes, cuisine, or occasion. Prefer this vocabulary when it fits: "meal prep", "high protein", "freezer-friendly", "one pot", "quick", "vegetarian", "vegan", "gluten-free", "dairy-free", "low carb", "budget", "comfort food", "spicy", "healthy", "breakfast", "dessert".
-- Always consider whether "meal prep" applies: include it when the dish batch-cooks, stores and reheats well, or deliberately yields multiple portions for later.
+- Apply "meal prep" only when the recipe is explicitly framed for batch-cooking or making ahead — not merely because a dish happens to store or reheat well. When in doubt, leave it off.
 - Use lowercase only. Only invent a tag outside the vocabulary above when none of those fit.
 - Return an empty array for a recipe if no tag clearly applies. Include every recipe id exactly once.`;
 

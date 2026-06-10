@@ -53,7 +53,7 @@ Section rules (component grouping for ingredients and steps):
 
 Tag rules (for "tags"):
 - Provide 1-5 short, lowercase tags describing the recipe's prep style, dietary attributes, cuisine, or occasion. Prefer this vocabulary when it fits: "meal prep", "high protein", "freezer-friendly", "one pot", "quick", "vegetarian", "vegan", "gluten-free", "dairy-free", "low carb", "budget", "comfort food", "spicy", "healthy", "breakfast", "dessert".
-- Always consider whether "meal prep" applies: include it when the dish batch-cooks, stores and reheats well, or deliberately yields multiple portions for later.
+- Apply "meal prep" only when the recipe is explicitly framed for batch-cooking or making ahead — not merely because a dish happens to store or reheat well. When in doubt, leave it off.
 - Use lowercase only. Only invent a tag outside the vocabulary above when none of those fit the dish.
 - Omit tags you are unsure about rather than guessing. Return an empty array if none clearly apply.
 
