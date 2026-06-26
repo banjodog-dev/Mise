@@ -112,98 +112,110 @@ export default async function handler(req, res) {
   }
 
   const errors = [];
+  let caption = null;
+  let videoUrl = null;
+  let thumbnailUrl = null;
+  let blocked = false;
 
   // ── Tier 1: Caption → Claude ─────────────────────────────────────────────
+  // A fetch failure here must NOT abort the import: the audio tier fetches media
+  // from a residential IP (Cobalt) using the original post URL, so it can still
+  // recover a narrated reel even when the caption fetch is blocked. So we record
+  // the failure and fall through to Tier 2 rather than bailing out.
   try {
     console.log(`[import] Tier 1: fetching ${platform.name} data…`);
-    const { caption, videoUrl, thumbnailUrl } = await platform.fetchData(url);
-
-    if (caption && caption.length > 30) {
-      try {
-        const recipe = await claudeExtractRecipe(caption);
-        recipe.imageURL = await bestImage({ thumbnailUrl, recipeTitle: recipe.title });
-        recipe.sourceURL = url;
-        recipe.videoURL = videoUrl;
-        console.log('[import] Tier 1 success');
-        return res.status(200).json({ recipe, source: 'caption' });
-      } catch (claudeErr) {
-        errors.push(`Tier 1 Claude: ${claudeErr.message}`);
-        console.warn('[import] Tier 1 Claude failed:', claudeErr.message);
-      }
-    } else {
-      errors.push('Tier 1: caption too short or missing');
-    }
-
-    // ── Tier 2: Audio → Whisper → Claude ─────────────────────────────────────
-    // Prefer Cobalt for the audio: it fetches from a residential IP, so it
-    // reliably gets narrated Reels/TikToks that the datacenter-IP scrape can't
-    // (the scraped `videoUrl` is often missing or IP-locked). Fall back to that
-    // scraped video URL when Cobalt isn't configured or can't handle the post.
-    let media = null;
-    try {
-      const cobalt = await fetchCobaltMedia(url);
-      if (cobalt) media = { url: cobalt.url, filename: cobalt.filename };
-    } catch (cobaltErr) {
-      errors.push(`Tier 2 Cobalt: ${cobaltErr.message}`);
-      console.warn('[import] Tier 2 Cobalt failed:', cobaltErr.message);
-    }
-    if (!media && videoUrl) media = { url: videoUrl, filename: 'reel.mp4' };
-
-    if (media) {
-      try {
-        console.log('[import] Tier 2: transcribing audio via', media.filename);
-        const transcript = await transcribeMedia(media.url, media.filename);
-        if (transcript && transcript.length > 30) {
-          const recipe = await claudeExtractRecipe(transcript);
-          recipe.imageURL = await bestImage({ thumbnailUrl, recipeTitle: recipe.title });
-          recipe.sourceURL = url;
-          recipe.videoURL = videoUrl;
-          console.log('[import] Tier 2 success');
-          return res.status(200).json({ recipe, source: 'audio' });
-        }
-        errors.push('Tier 2: transcript too short');
-      } catch (audioErr) {
-        errors.push(`Tier 2: ${audioErr.message}`);
-        console.warn('[import] Tier 2 failed:', audioErr.message);
-      }
-    } else {
-      errors.push('Tier 2: no audio available');
-    }
-
-    // ── Tier 3: URLs in caption → scrape ─────────────────────────────────────
-    const urls = extractURLsFromCaption(caption);
-    if (urls.length > 0) {
-      for (const externalURL of urls.slice(0, 3)) {
-        try {
-          console.log('[import] Tier 3: scraping', externalURL);
-          const { recipe, method, imageURL: scrapedImage } = await scrapeRecipeFromURL(externalURL);
-          // Prefer the post's own thumbnail; fall back to the linked site's image.
-          recipe.imageURL = await bestImage({ thumbnailUrl: thumbnailUrl || scrapedImage, recipeTitle: recipe.title });
-          recipe.sourceURL = externalURL;
-          recipe.videoURL = videoUrl;
-          console.log('[import] Tier 3 success via', method);
-          return res.status(200).json({ recipe, source: 'website' });
-        } catch (scrapeErr) {
-          errors.push(`Tier 3 (${externalURL}): ${scrapeErr.message}`);
-          console.warn('[import] Tier 3 failed for', externalURL, scrapeErr.message);
-        }
-      }
-    } else {
-      errors.push('Tier 3: no URLs in caption');
-    }
+    ({ caption, videoUrl, thumbnailUrl } = await platform.fetchData(url));
   } catch (fetchErr) {
     errors.push(`${platform.name} fetch: ${fetchErr.message}`);
     console.error(`[import] ${platform.name} fetch failed:`, fetchErr.message);
-    // A throttle / login-wall block is transient and not the user's fault, so
-    // give them a clear, retry-able message instead of "no recipe found".
-    // (Kept as HTTP 422 because the iOS client renders this body's `error`
-    // string for 422 responses; see ImportService.swift.)
-    if (fetchErr.blocked) {
-      return res.status(422).json({
-        error: `${platform.name} is temporarily blocking this import. Please wait a minute and try again.`,
-        details: errors,
-      });
+    if (fetchErr.blocked) blocked = true;
+  }
+
+  if (caption && caption.length > 30) {
+    try {
+      const recipe = await claudeExtractRecipe(caption);
+      recipe.imageURL = await bestImage({ thumbnailUrl, recipeTitle: recipe.title });
+      recipe.sourceURL = url;
+      recipe.videoURL = videoUrl;
+      console.log('[import] Tier 1 success');
+      return res.status(200).json({ recipe, source: 'caption' });
+    } catch (claudeErr) {
+      errors.push(`Tier 1 Claude: ${claudeErr.message}`);
+      console.warn('[import] Tier 1 Claude failed:', claudeErr.message);
     }
+  } else if (!blocked) {
+    // A block already recorded its own error above; only note a genuinely
+    // short/missing caption when the fetch itself succeeded.
+    errors.push('Tier 1: caption too short or missing');
+  }
+
+  // ── Tier 2: Audio → Whisper → Claude ─────────────────────────────────────
+  // Prefer Cobalt for the audio: it fetches from a residential IP, so it
+  // reliably gets narrated Reels/TikToks that the datacenter-IP scrape can't
+  // (the scraped `videoUrl` is often missing or IP-locked). Fall back to that
+  // scraped video URL when Cobalt isn't configured or can't handle the post.
+  let media = null;
+  try {
+    const cobalt = await fetchCobaltMedia(url);
+    if (cobalt) media = { url: cobalt.url, filename: cobalt.filename };
+  } catch (cobaltErr) {
+    errors.push(`Tier 2 Cobalt: ${cobaltErr.message}`);
+    console.warn('[import] Tier 2 Cobalt failed:', cobaltErr.message);
+  }
+  if (!media && videoUrl) media = { url: videoUrl, filename: 'reel.mp4' };
+
+  if (media) {
+    try {
+      console.log('[import] Tier 2: transcribing audio via', media.filename);
+      const transcript = await transcribeMedia(media.url, media.filename);
+      if (transcript && transcript.length > 30) {
+        const recipe = await claudeExtractRecipe(transcript);
+        recipe.imageURL = await bestImage({ thumbnailUrl, recipeTitle: recipe.title });
+        recipe.sourceURL = url;
+        recipe.videoURL = videoUrl;
+        console.log('[import] Tier 2 success');
+        return res.status(200).json({ recipe, source: 'audio' });
+      }
+      errors.push('Tier 2: transcript too short');
+    } catch (audioErr) {
+      errors.push(`Tier 2: ${audioErr.message}`);
+      console.warn('[import] Tier 2 failed:', audioErr.message);
+    }
+  } else {
+    errors.push('Tier 2: no audio available');
+  }
+
+  // ── Tier 3: URLs in caption → scrape ─────────────────────────────────────
+  const urls = extractURLsFromCaption(caption);
+  if (urls.length > 0) {
+    for (const externalURL of urls.slice(0, 3)) {
+      try {
+        console.log('[import] Tier 3: scraping', externalURL);
+        const { recipe, method, imageURL: scrapedImage } = await scrapeRecipeFromURL(externalURL);
+        // Prefer the post's own thumbnail; fall back to the linked site's image.
+        recipe.imageURL = await bestImage({ thumbnailUrl: thumbnailUrl || scrapedImage, recipeTitle: recipe.title });
+        recipe.sourceURL = externalURL;
+        recipe.videoURL = videoUrl;
+        console.log('[import] Tier 3 success via', method);
+        return res.status(200).json({ recipe, source: 'website' });
+      } catch (scrapeErr) {
+        errors.push(`Tier 3 (${externalURL}): ${scrapeErr.message}`);
+        console.warn('[import] Tier 3 failed for', externalURL, scrapeErr.message);
+      }
+    }
+  } else {
+    errors.push('Tier 3: no URLs in caption');
+  }
+
+  // All tiers exhausted. If a platform block was the root cause and nothing
+  // recovered it, surface the clear, retry-able message; otherwise the generic
+  // "no recipe" one. (Kept as HTTP 422 because the iOS client renders this
+  // body's `error` string for 422 responses; see ImportService.swift.)
+  if (blocked) {
+    return res.status(422).json({
+      error: `${platform.name} is temporarily blocking this import. Please wait a minute and try again.`,
+      details: errors,
+    });
   }
 
   return res.status(422).json({

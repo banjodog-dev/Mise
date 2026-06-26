@@ -147,7 +147,7 @@ Or update the hardcoded fallback in `ImportService.swift`, `GroceryService.swift
 
 ## Gotchas
 
-- **Instagram scraping breaks** — oEmbed is the most stable; HTML scrape is fragile. Log which tier succeeds.
+- **Instagram scraping breaks** — Instagram blocks the direct HTML scrape from Vercel's datacenter IP, so the caption/cover come from the ScrapeCreators managed API (`SCRAPECREATORS_API_KEY`, see `lib/instagram.js`). The direct scrape remains as a no-key fallback that only works from a residential IP (local dev). Log which tier succeeds.
 - **CKRecord field limit**: 1 MB/field. Ingredients/steps stored as JSON Data (not nested records). Images use `CKAsset`.
 - **The participant's zone ID** must come from the `CKShare`, not `CKCurrentUserDefaultName`.
 - **Vercel Pro** required for 60s function timeout.

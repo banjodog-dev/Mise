@@ -11,11 +11,12 @@ don't rate-limit the way they block Vercel's datacenter IPs.
 ```
 iOS app ──▶ Vercel /api/import ──▶ Cobalt (Mac mini, residential IP) ──▶ TikTok/Instagram
                      │
-                     └──▶ caption: TikTok oEmbed / Instagram scrape (unchanged)
+                     └──▶ caption: TikTok oEmbed / Instagram via ScrapeCreators API
 ```
 
-Cobalt returns **media only** — not the post caption. Captions still come from
-oEmbed (TikTok) / the HTML scrape (Instagram).
+Cobalt returns **media only** — not the post caption. Captions come from TikTok
+oEmbed and, for Instagram, the ScrapeCreators managed API (a direct scrape is
+blocked from Vercel's datacenter IP — see `backend/lib/instagram.js`).
 
 ## Run it (on the Mac mini)
 
