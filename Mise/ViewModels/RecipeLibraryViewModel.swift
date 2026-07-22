@@ -177,14 +177,51 @@ final class RecipeLibraryViewModel: ObservableObject {
 
     // MARK: - Load
 
+    /// Coalesces the launch load()-storm. On a cold launch several triggers
+    /// (`.task`, scene-phase, library switch) fire load() at once, and each fetch
+    /// scans the entire CloudKit zone. This awaits an in-flight load for the SAME
+    /// zone instead of starting a duplicate; a library switch (different zone)
+    /// still forces a fresh load.
+    private var loadTask: Task<Void, Never>?
+    private var inFlightZone: String?
+    private var loadGeneration = 0
+    /// Consecutive empty-cache load failures, for bounded launch retry.
+    private var retryCount = 0
+
     func load() async {
+        let zone = cloudKit.activeZoneID.zoneName
+        if let loadTask, inFlightZone == zone {
+            await loadTask.value
+            return
+        }
+        loadGeneration += 1
+        let generation = loadGeneration
+        inFlightZone = zone
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.performLoad(zone: zone)
+        }
+        loadTask = task
+        await task.value
+        // Clear the shared slot only if a newer load hasn't already replaced it.
+        if generation == loadGeneration {
+            loadTask = nil
+            inFlightZone = nil
+        }
+    }
+
+    private func performLoad(zone: String) async {
         isLoading = true
         error = nil
         defer { isLoading = false }
         do {
-            async let r = cloudKit.fetchRecipes()
-            async let c = cloudKit.fetchCategories()
-            (recipes, categories) = try await (r, c)
+            let library = try await cloudKit.fetchLibrary()
+            // Discard stale results if the active library changed mid-fetch, so a
+            // slow old-zone fetch can't overwrite the zone the user switched to.
+            guard cloudKit.activeZoneID.zoneName == zone else { return }
+            recipes = library.recipes
+            categories = library.categories
+            retryCount = 0
             LocalCache.save(recipes: recipes)
             LocalCache.save(categories: categories)
             // Fire-and-forget so the spinner clears as soon as the fetch lands;
@@ -192,10 +229,27 @@ final class RecipeLibraryViewModel: ObservableObject {
             Task { await migrateTablespoonUnitsIfNeeded() }
         } catch {
             // Stay on the cached data the VM was hydrated with; only surface
-            // the error if there's nothing cached to render.
+            // the error (and retry) if there's nothing cached to render.
             if recipes.isEmpty {
                 self.error = error.localizedDescription
+                scheduleEmptyCacheRetry()
             }
+        }
+    }
+
+    /// A first launch that can't reach CloudKit (iCloud not ready yet, a brief
+    /// outage) would otherwise leave the user on a permanently empty library
+    /// until they manually pull to refresh. Retry a few times with backoff so a
+    /// transient failure recovers on its own; bounded so a genuinely offline
+    /// device doesn't retry forever.
+    private func scheduleEmptyCacheRetry() {
+        guard retryCount < 3 else { return }
+        retryCount += 1
+        let seconds = Double(retryCount) * 2   // 2s, 4s, 6s
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard let self, self.recipes.isEmpty else { return }
+            await self.load()
         }
     }
 

@@ -52,8 +52,9 @@ Section rules (component grouping for ingredients and steps):
 - If the recipe is a single dish with one flat list and no headings of any style, leave section as null on every item. Do NOT invent sections that the source did not mark.
 
 Tag rules (for "tags"):
-- Provide 1-5 short, lowercase tags describing the recipe's prep style, dietary attributes, cuisine, or occasion. Prefer this vocabulary when it fits: "meal prep", "high protein", "freezer-friendly", "one pot", "quick", "vegetarian", "vegan", "gluten-free", "dairy-free", "low carb", "budget", "comfort food", "spicy", "healthy", "breakfast", "dessert".
+- Provide 1-5 short, lowercase tags describing the recipe's prep style, dietary attributes, cuisine, or occasion. Prefer this vocabulary when it fits: "meal prep", "high protein", "freezer-friendly", "one pot", "quick", "vegetarian", "vegan", "gluten-free", "dairy-free", "low carb", "budget", "comfort food", "spicy", "healthy", "breakfast", "dessert", "air fryer", "creami".
 - Apply "meal prep" only when the recipe is explicitly framed for batch-cooking or making ahead — not merely because a dish happens to store or reheat well. When in doubt, leave it off.
+- Apply "air fryer" when the recipe is cooked in an air fryer, and "creami" when it is made with a Ninja Creami machine (typically protein ice creams, sorbets, gelatos, or milkshakes). Only apply these when the appliance is clearly used.
 - Use lowercase only. Only invent a tag outside the vocabulary above when none of those fit the dish.
 - Omit tags you are unsure about rather than guessing. Return an empty array if none clearly apply.
 

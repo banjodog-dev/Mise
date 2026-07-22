@@ -227,6 +227,7 @@ struct LibraryView: View {
                     HStack(spacing: 12) {
                         RecipeImage(
                             url: recipe.imageAssetURL ?? recipe.imageURL.flatMap(URL.init),
+                            fallbackURL: recipe.imageURL.flatMap(URL.init),
                             targetSize: 44,
                             iconSize: 14
                         )
@@ -558,7 +559,7 @@ struct RecipeGridCard: View {
     }
 
     private var thumbnail: some View {
-        RecipeImage(url: imageURL, targetSize: 200, iconSize: 26)
+        RecipeImage(url: imageURL, fallbackURL: recipe.imageURL.flatMap(URL.init), targetSize: 200, iconSize: 26)
             .frame(maxWidth: .infinity)
             .frame(height: 150)
             .clipped()
@@ -637,7 +638,7 @@ struct RecipeRowView: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            RecipeImage(url: imageURL, targetSize: 72, iconSize: 18)
+            RecipeImage(url: imageURL, fallbackURL: recipe.imageURL.flatMap(URL.init), targetSize: 72, iconSize: 18)
                 .frame(width: 72, height: 72)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(alignment: .bottomTrailing) {

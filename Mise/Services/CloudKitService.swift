@@ -23,6 +23,19 @@ enum LocalImageStore {
             .appendingPathExtension(ext)
     }
 
+    /// Stable home for an image that arrived via a CloudKit fetch (a CKAsset).
+    /// Lives alongside user-picked images in Application Support — which iOS does
+    /// NOT purge — so fetched photos survive the OS clearing Library/Caches
+    /// (where CKAsset files live) between launches. Keyed by recipe id so a
+    /// re-fetch overwrites in place rather than accumulating files. Being under
+    /// `directory` it reads as `isManaged`, so a subsequent save() preserves this
+    /// stable URL instead of reverting to a volatile CKAsset path.
+    static func fetchedImageURL(recipeID: String) -> URL {
+        directory
+            .appendingPathComponent("fetched-\(recipeID)")
+            .appendingPathExtension("jpg")
+    }
+
     static func isManaged(_ url: URL) -> Bool {
         let dirPath = directory.standardizedFileURL.path
         return url.isFileURL
@@ -197,6 +210,18 @@ final class CloudKitService: ObservableObject {
 
     // MARK: - Fetch all records in zone
 
+    /// A CKOperation configuration bounded so a launch/foreground fetch can't
+    /// hang indefinitely on a stalled or offline connection (the default
+    /// resource timeout is a week). Without this the launch spinner can spin
+    /// forever when the device is offline with an empty cache.
+    nonisolated private static func boundedConfiguration() -> CKOperation.Configuration {
+        let config = CKOperation.Configuration()
+        config.qualityOfService = .userInitiated
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 60
+        return config
+    }
+
     /// Fetches all records from the zone using zone changes (no index required).
     private func fetchAllRecords() async throws -> [CKRecord] {
         var records: [CKRecord] = []
@@ -205,6 +230,7 @@ final class CloudKitService: ObservableObject {
             recordZoneIDs: [activeZoneID],
             configurationsByRecordZoneID: [activeZoneID: config]
         )
+        operation.configuration = Self.boundedConfiguration()
         operation.recordWasChangedBlock = { _, result in
             if case .success(let record) = result {
                 records.append(record)
@@ -222,15 +248,113 @@ final class CloudKitService: ObservableObject {
         return records
     }
 
+    /// Fetches recipes AND categories with a SINGLE zone scan and decodes them
+    /// off the main actor. `load()` previously called fetchRecipes() and
+    /// fetchCategories() concurrently, each of which ran its own full zone scan —
+    /// two whole-library downloads (images included) per load, multiplied by the
+    /// launch load()-storm. This does one scan and one decode pass.
+    func fetchLibrary() async throws -> (recipes: [Recipe], categories: [Category]) {
+        print("[CK] Fetching library from zone \(activeZoneID.zoneName)")
+        let records = try await fetchAllRecords()
+        let decoded = await Self.decodeLibrary(from: records)
+        print("[CK] Fetched \(decoded.recipes.count) recipes, \(decoded.categories.count) categories")
+        return decoded
+    }
+
     func fetchRecipes() async throws -> [Recipe] {
         print("[CK] Fetching recipes from zone \(activeZoneID.zoneName)")
         let records = try await fetchAllRecords()
-        let recipes = records
-            .filter { $0.recordType == Recipe.recordType }
-            .compactMap { Recipe(record: $0) }
-            .sorted { $0.createdAt > $1.createdAt }
+        let recipes = await Self.decodeRecipes(from: records)
         print("[CK] Fetched \(recipes.count) recipes")
         return recipes
+    }
+
+    // MARK: - Off-main record decoding
+
+    /// Ferries freshly-fetched CKRecords across an actor hop so decoding (JSON
+    /// decode per recipe + sort + image persistence) runs off the main actor —
+    /// on a large library this would otherwise pin the main thread on launch.
+    /// Safe as @unchecked Sendable: the records are just-fetched, owned solely by
+    /// this box, and only read (never mutated) during decode; CKRecord itself
+    /// isn't Sendable. Mirrors the RecipeImageCache @unchecked pattern.
+    private struct RecordBatch: @unchecked Sendable {
+        let records: [CKRecord]
+    }
+
+    nonisolated private static func decodeLibrary(
+        from records: [CKRecord]
+    ) async -> (recipes: [Recipe], categories: [Category]) {
+        let batch = RecordBatch(records: records)
+        return await Task.detached(priority: .userInitiated) {
+            (recipes: makeRecipes(from: batch.records),
+             categories: makeCategories(from: batch.records))
+        }.value
+    }
+
+    nonisolated private static func decodeRecipes(from records: [CKRecord]) async -> [Recipe] {
+        let batch = RecordBatch(records: records)
+        return await Task.detached(priority: .userInitiated) {
+            makeRecipes(from: batch.records)
+        }.value
+    }
+
+    nonisolated private static func decodeCategories(from records: [CKRecord]) async -> [Category] {
+        let batch = RecordBatch(records: records)
+        return await Task.detached(priority: .userInitiated) {
+            makeCategories(from: batch.records)
+        }.value
+    }
+
+    /// Filters to Recipe records, decodes each, persists any CKAsset image to
+    /// non-purgeable storage, and sorts newest-first. Pure/off-main.
+    nonisolated private static func makeRecipes(from records: [CKRecord]) -> [Recipe] {
+        var recipes: [Recipe] = []
+        recipes.reserveCapacity(records.count)
+        for record in records where record.recordType == Recipe.recordType {
+            guard var recipe = Recipe(record: record) else { continue }
+            // Repoint the image at a stable local copy so it survives the OS
+            // purging Library/Caches (where CKAsset.fileURL lives) between launches.
+            if let stable = persistFetchedImage(for: record, recipeID: recipe.id) {
+                recipe.imageAssetURL = stable
+            }
+            recipes.append(recipe)
+        }
+        recipes.sort { $0.createdAt > $1.createdAt }
+        return recipes
+    }
+
+    nonisolated private static func makeCategories(from records: [CKRecord]) -> [Category] {
+        records
+            .filter { $0.recordType == Category.recordType }
+            .compactMap { Category(record: $0) }
+    }
+
+    /// Copies a fetched CKAsset image into LocalImageStore (Application Support),
+    /// which iOS does NOT purge, and returns that stable URL. `CKAsset.fileURL`
+    /// points into Library/Caches, which the OS clears between launches;
+    /// persisting that volatile path in the recipe cache leaves a dead file URL
+    /// that wins over the remote fallback and shows a permanent placeholder.
+    /// Copying once, on fetch, makes photos survive launches with no network
+    /// round-trip. Re-copies only when the byte size differs, so an unchanged
+    /// photo isn't rewritten on every fetch.
+    nonisolated private static func persistFetchedImage(for record: CKRecord, recipeID: String) -> URL? {
+        guard let asset = record["imageAsset"] as? CKAsset, let src = asset.fileURL else { return nil }
+        let fm = FileManager.default
+        let dest = LocalImageStore.fetchedImageURL(recipeID: recipeID)
+        let srcSize = (try? src.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -1
+        let destSize = try? dest.resourceValues(forKeys: [.fileSizeKey]).fileSize
+        if let destSize, srcSize >= 0, destSize == srcSize {
+            return dest   // identical copy already on disk
+        }
+        do {
+            if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
+            try fm.copyItem(at: src, to: dest)
+            return dest
+        } catch {
+            // Copy failed (e.g. the volatile asset was already purged): fall back
+            // to the volatile URL; RecipeImage's remote fallback covers the rest.
+            return src
+        }
     }
 
     // MARK: - Save recipe
@@ -328,9 +452,7 @@ final class CloudKitService: ObservableObject {
 
     func fetchCategories() async throws -> [Category] {
         let records = try await fetchAllRecords()
-        return records
-            .filter { $0.recordType == Category.recordType }
-            .compactMap { Category(record: $0) }
+        return await Self.decodeCategories(from: records)
     }
 
     // MARK: - Save category
@@ -606,6 +728,7 @@ final class CloudKitService: ObservableObject {
             recordZoneIDs: [activeZoneID],
             configurationsByRecordZoneID: [activeZoneID: options]
         )
+        operation.configuration = Self.boundedConfiguration()
 
         operation.recordWasChangedBlock = { _, result in
             guard case .success(let record) = result else { return }

@@ -304,7 +304,7 @@ struct MealPlanView: View {
 
     private func mealThumbnail(_ recipe: Recipe?) -> some View {
         let url = recipe.flatMap { $0.imageAssetURL ?? $0.imageURL.flatMap(URL.init) }
-        return RecipeImage(url: url, targetSize: 52, iconSize: 16)
+        return RecipeImage(url: url, fallbackURL: recipe?.imageURL.flatMap(URL.init), targetSize: 52, iconSize: 16)
             .frame(width: 52, height: 52)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }

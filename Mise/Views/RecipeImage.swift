@@ -198,6 +198,11 @@ actor RecipeImageLoader {
 /// fork placeholder while loading, or permanently when there is no photo.
 struct RecipeImage: View {
     let url: URL?
+    /// A secondary URL (typically the recipe's remote `imageURL`) tried only if
+    /// `url` fails to load. Covers the case where `url` is a local CKAsset path
+    /// that iOS purged from Library/Caches between launches, so the photo still
+    /// appears instead of collapsing to a placeholder.
+    var fallbackURL: URL? = nil
     /// Long-edge size, in points, of the frame this renders into — the photo is
     /// decoded to roughly this size and no larger.
     let targetSize: CGFloat
@@ -247,8 +252,16 @@ struct RecipeImage: View {
         }
         // A different recipe just scrolled into this recycled cell.
         image = nil
-        let loaded = await RecipeImageLoader.shared.load(url: url, pixelSize: pixelSize)
+        if let loaded = await RecipeImageLoader.shared.load(url: url, pixelSize: pixelSize) {
+            guard !Task.isCancelled else { return }
+            image = loaded
+            return
+        }
+        // Primary URL failed — most often a purged CKAsset path. Try the remote
+        // fallback so the photo still appears until the next fetch re-copies it.
         guard !Task.isCancelled else { return }
-        image = loaded
+        if let fallbackURL, fallbackURL != url {
+            image = await RecipeImageLoader.shared.load(url: fallbackURL, pixelSize: pixelSize)
+        }
     }
 }

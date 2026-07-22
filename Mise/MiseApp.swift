@@ -15,6 +15,10 @@ struct MiseApp: App {
     @StateObject private var shareCoordinator = ShareAcceptanceCoordinator.shared
     @StateObject private var importCoordinator = RecipeImportCoordinator.shared
     @State private var pendingImport: PendingRecipeImport?
+    /// Tracks whether the app has actually been backgrounded, so the scene-phase
+    /// reload fires only on a real return-from-background — not on the initial
+    /// launch activation, which `.task` below already handles.
+    @State private var wasBackgrounded = false
 
     init() {
         let ck = CloudKitService()
@@ -68,17 +72,23 @@ struct MiseApp: App {
                 }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
+            switch phase {
+            case .background:
+                wasBackgrounded = true
+            case .active where wasBackgrounded:
+                // Returned from the background — refresh once. The initial launch
+                // activation is skipped here because `.task` already loads, and a
+                // duplicate full-zone fetch on every cold launch is wasteful.
+                wasBackgrounded = false
                 Task {
                     await cloudKit.refreshAccountStatus()
                     await libraryVM.load()
                     await groceryVM.load()
                     await mealPlanVM.load()
                 }
+            default:
+                break
             }
-        }
-        .onChange(of: cloudKit.accountStatus) { _, _ in
-            Task { await libraryVM.load() }
         }
         .onChange(of: cloudKit.isShared) { _, _ in
             Task {
