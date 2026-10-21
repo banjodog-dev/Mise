@@ -173,14 +173,15 @@ struct LibraryView: View {
 
     private func refresh() async {
         isRefreshing = true
+        defer { isRefreshing = false }
         let start = Date()
         await libraryVM.load()
-        // Let the pan sizzle a moment even when the fetch returns instantly.
+        // Keep the custom animation legible without making a warm delta refresh
+        // feel artificially slow.
         let elapsed = Date().timeIntervalSince(start)
-        if elapsed < 1.4 {
-            try? await Task.sleep(for: .seconds(1.4 - elapsed))
+        if elapsed < 0.35 {
+            try? await Task.sleep(for: .seconds(0.35 - elapsed))
         }
-        isRefreshing = false
     }
 
     /// Whether the pan itself is shown. It waits for a beat of pulling so it
@@ -228,6 +229,7 @@ struct LibraryView: View {
                         RecipeImage(
                             url: recipe.imageAssetURL ?? recipe.imageURL.flatMap(URL.init),
                             fallbackURL: recipe.imageURL.flatMap(URL.init),
+                            revision: recipe.imageRevision,
                             targetSize: 44,
                             iconSize: 14
                         )
@@ -559,7 +561,8 @@ struct RecipeGridCard: View {
     }
 
     private var thumbnail: some View {
-        RecipeImage(url: imageURL, fallbackURL: recipe.imageURL.flatMap(URL.init), targetSize: 200, iconSize: 26)
+        RecipeImage(url: imageURL, fallbackURL: recipe.imageURL.flatMap(URL.init),
+                    revision: recipe.imageRevision, targetSize: 200, iconSize: 26)
             .frame(maxWidth: .infinity)
             .frame(height: 150)
             .clipped()
@@ -638,7 +641,8 @@ struct RecipeRowView: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            RecipeImage(url: imageURL, fallbackURL: recipe.imageURL.flatMap(URL.init), targetSize: 72, iconSize: 18)
+            RecipeImage(url: imageURL, fallbackURL: recipe.imageURL.flatMap(URL.init),
+                        revision: recipe.imageRevision, targetSize: 72, iconSize: 18)
                 .frame(width: 72, height: 72)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(alignment: .bottomTrailing) {

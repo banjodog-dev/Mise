@@ -130,6 +130,7 @@ struct RecipeEditView: View {
                         var toSave = recipe
                         if let picked = pickedImageURL {
                             toSave.imageAssetURL = picked
+                            toSave.imageRevision = nil
                             toSave.imageURL = nil  // clear remote URL, use local asset
                         }
                         onSave(toSave)
@@ -217,6 +218,7 @@ struct RecipeEditView: View {
         selectedPhoto = nil
         pickedImageURL = nil
         recipe.imageAssetURL = nil
+        recipe.imageRevision = nil
         recipe.imageURL = nil
         recipe.imageRemoved = true
     }

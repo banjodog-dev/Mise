@@ -59,8 +59,9 @@ struct ShareImportView: View {
                 }
             }
             .task {
-                await loadCategories()
+                async let categoriesTask: Void = loadCategories()
                 await runImport()
+                await categoriesTask
             }
         }
     }

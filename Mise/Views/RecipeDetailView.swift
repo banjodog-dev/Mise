@@ -195,7 +195,8 @@ struct RecipeDetailView: View {
     @ViewBuilder
     private var heroImage: some View {
         if let url = imageURL {
-            let hero = RecipeImage(url: url, fallbackURL: vm.recipe.imageURL.flatMap(URL.init), targetSize: 430, iconSize: 48)
+            let hero = RecipeImage(url: url, fallbackURL: vm.recipe.imageURL.flatMap(URL.init),
+                                   revision: vm.recipe.imageRevision, targetSize: 430, iconSize: 48)
                 .frame(maxWidth: .infinity)
                 .frame(height: 300)
                 .clipped()

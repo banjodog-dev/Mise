@@ -7,7 +7,7 @@ struct MiseApp: App {
 
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
-    @StateObject private var cloudKit = CloudKitService()
+    @StateObject private var cloudKit: CloudKitService
     @StateObject private var libraryVM: RecipeLibraryViewModel
     @StateObject private var categoryVM: CategoryViewModel
     @StateObject private var groceryVM: GroceryViewModel
@@ -66,6 +66,16 @@ struct MiseApp: App {
                 }
                 .onReceive(importCoordinator.$pendingFileURL.compactMap { $0 }) { url in
                     Task { await loadRecipeFile(url) }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .libraryCacheDidSync)) { note in
+                    guard note.userInfo?["libraryKey"] as? String == cloudKit.activeLibraryKey else { return }
+                    Task {
+                        await categoryVM.load()
+                        await mealPlanVM.load()
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .cloudKitPushReceived)) { _ in
+                    Task { await libraryVM.handlePushChanges() }
                 }
                 .sheet(item: $pendingImport) { pending in
                     RecipeImportSheet(archive: pending.archive)
@@ -175,8 +185,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didReceiveRemoteNotification userInfo: [AnyHashable: Any],
                      fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
-        // CloudKit silent push — fetch changes on next foreground
-        completionHandler(.newData)
+        // Wake the live sync coordinator. Its stored zone token makes this a
+        // delta fetch; foreground activation remains a fallback if the app is suspended.
+        NotificationCenter.default.post(name: .cloudKitPushReceived, object: nil)
+        completionHandler(.noData)
     }
 
     // A SwiftUI app may route the CloudKit share to the scene delegate or — if

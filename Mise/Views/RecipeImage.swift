@@ -37,8 +37,17 @@ nonisolated final class RecipeImageCache: @unchecked Sendable {
 
     /// Key combining the source and the pixel size it was decoded for, so a grid
     /// thumbnail and a full-width hero of the same photo don't collide.
-    static func key(url: URL, pixelSize: CGFloat) -> String {
-        "\(url.absoluteString)|\(Int(pixelSize.rounded()))"
+    static func key(url: URL, pixelSize: CGFloat, revision: String? = nil) -> String {
+        let sourceRevision: String
+        if let revision {
+            sourceRevision = revision
+        } else if url.isFileURL,
+                  let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) {
+            sourceRevision = "\(values.fileSize ?? -1)-\(values.contentModificationDate?.timeIntervalSince1970 ?? 0)"
+        } else {
+            sourceRevision = "remote"
+        }
+        return "\(url.absoluteString)|\(sourceRevision)|\(Int(pixelSize.rounded()))"
     }
 }
 
@@ -129,8 +138,8 @@ actor RecipeImageLoader {
 
     private var inFlight: [String: Task<UIImage?, Never>] = [:]
 
-    func load(url: URL, pixelSize: CGFloat) async -> UIImage? {
-        let key = RecipeImageCache.key(url: url, pixelSize: pixelSize)
+    func load(url: URL, pixelSize: CGFloat, revision: String? = nil) async -> UIImage? {
+        let key = RecipeImageCache.key(url: url, pixelSize: pixelSize, revision: revision)
         if let cached = RecipeImageCache.shared.image(forKey: key) {
             return cached
         }
@@ -170,7 +179,13 @@ actor RecipeImageLoader {
         if url.isFileURL {
             source = CGImageSourceCreateWithURL(url as CFURL, nil)
         } else {
-            guard let (data, _) = try? await URLSession.shared.data(from: url) else {
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 12
+            request.cachePolicy = .returnCacheDataElseLoad
+            guard let (data, response) = try? await URLSession.shared.data(for: request),
+                  let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  data.count <= 25 * 1024 * 1024 else {
                 return nil
             }
             source = CGImageSourceCreateWithData(data as CFData, nil)
@@ -203,6 +218,9 @@ struct RecipeImage: View {
     /// that iOS purged from Library/Caches between launches, so the photo still
     /// appears instead of collapsing to a placeholder.
     var fallbackURL: URL? = nil
+    /// Changes whenever CloudKit returns a newer version of the recipe record,
+    /// even though its stable local asset URL stays the same.
+    var revision: String? = nil
     /// Long-edge size, in points, of the frame this renders into — the photo is
     /// decoded to roughly this size and no larger.
     let targetSize: CGFloat
@@ -210,6 +228,7 @@ struct RecipeImage: View {
 
     @Environment(\.displayScale) private var displayScale
     @State private var image: UIImage?
+    @State private var retryGeneration = 0
 
     var body: some View {
         // The Color fixes the layout size to whatever frame the caller gives;
@@ -229,13 +248,21 @@ struct RecipeImage: View {
             }
             .clipped()
             .task(id: taskID) { await load() }
+            .onReceive(NotificationCenter.default.publisher(for: .recipeImagesShouldRetry)) { _ in
+                retryGeneration &+= 1
+            }
     }
 
     /// Restarts the loader whenever the photo (or the size it needs) changes —
     /// this is what refreshes the image when a lazy cell is recycled.
     private var taskID: String {
         guard let url else { return "" }
-        return RecipeImageCache.key(url: url, pixelSize: targetSize * displayScale)
+        let primary = RecipeImageCache.key(
+            url: url,
+            pixelSize: targetSize * displayScale,
+            revision: revision
+        )
+        return "\(primary)|\(fallbackURL?.absoluteString ?? "")|retry:\(retryGeneration)"
     }
 
     private func load() async {
@@ -244,7 +271,7 @@ struct RecipeImage: View {
             return
         }
         let pixelSize = targetSize * displayScale
-        let key = RecipeImageCache.key(url: url, pixelSize: pixelSize)
+        let key = RecipeImageCache.key(url: url, pixelSize: pixelSize, revision: revision)
         // Synchronous cache hit — show it with no placeholder flash.
         if let cached = RecipeImageCache.shared.image(forKey: key) {
             image = cached
@@ -252,7 +279,11 @@ struct RecipeImage: View {
         }
         // A different recipe just scrolled into this recycled cell.
         image = nil
-        if let loaded = await RecipeImageLoader.shared.load(url: url, pixelSize: pixelSize) {
+        if let loaded = await RecipeImageLoader.shared.load(
+            url: url,
+            pixelSize: pixelSize,
+            revision: revision
+        ) {
             guard !Task.isCancelled else { return }
             image = loaded
             return
@@ -261,7 +292,11 @@ struct RecipeImage: View {
         // fallback so the photo still appears until the next fetch re-copies it.
         guard !Task.isCancelled else { return }
         if let fallbackURL, fallbackURL != url {
-            image = await RecipeImageLoader.shared.load(url: fallbackURL, pixelSize: pixelSize)
+            image = await RecipeImageLoader.shared.load(
+                url: fallbackURL,
+                pixelSize: pixelSize,
+                revision: revision.map { "\($0)-fallback" }
+            )
         }
     }
 }

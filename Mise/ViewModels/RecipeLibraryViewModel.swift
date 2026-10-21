@@ -60,11 +60,13 @@ final class RecipeLibraryViewModel: ObservableObject {
 
     init(cloudKit: CloudKitService) {
         self.cloudKit = cloudKit
-        // Hydrate from the on-disk cache before any network work begins so the
-        // library has something to render immediately — including when the
-        // device is offline and CloudKit's fetch will never complete.
-        self.recipes = LocalCache.loadRecipes()
-        self.categories = LocalCache.loadCategories()
+        // Hydrate the last-viewed library before any network work begins. Once
+        // CloudKit setup resolves the full current identity, performLoad swaps to
+        // that library's own cache before requesting its delta.
+        let snapshot = LocalCache.loadLastLibrarySnapshot()
+        self.recipes = snapshot.recipes
+        self.categories = snapshot.categories
+        self.displayedLibraryKey = LocalCache.lastLibrary
     }
 
     // MARK: - Computed
@@ -177,57 +179,116 @@ final class RecipeLibraryViewModel: ObservableObject {
 
     // MARK: - Load
 
-    /// Coalesces the launch load()-storm. On a cold launch several triggers
-    /// (`.task`, scene-phase, library switch) fire load() at once, and each fetch
-    /// scans the entire CloudKit zone. This awaits an in-flight load for the SAME
-    /// zone instead of starting a duplicate; a library switch (different zone)
-    /// still forces a fresh load.
+    /// Coalesces launch/foreground/push refreshes for the exact same library.
+    /// Switching own/shared libraries cancels the previous operation instead of
+    /// letting its result cross the database/zone-owner boundary.
     private var loadTask: Task<Void, Never>?
-    private var inFlightZone: String?
+    private var inFlightLibraryKey: String?
     private var loadGeneration = 0
+    private var loadingCount = 0
+    private var displayedLibraryKey: String?
+    private var imageBackfillTask: Task<Void, Never>?
+    private var reloadRequested = false
     /// Consecutive empty-cache load failures, for bounded launch retry.
     private var retryCount = 0
 
     func load() async {
-        let zone = cloudKit.activeZoneID.zoneName
-        if let loadTask, inFlightZone == zone {
+        let libraryKey = cloudKit.activeLibraryKey
+        if let loadTask, inFlightLibraryKey == libraryKey {
             await loadTask.value
             return
         }
+        // Switching own/shared libraries must cancel the old database operation;
+        // those zones often have the same name but different owners/databases.
+        loadTask?.cancel()
+        imageBackfillTask?.cancel()
+        imageBackfillTask = nil
         loadGeneration += 1
         let generation = loadGeneration
-        inFlightZone = zone
+        inFlightLibraryKey = libraryKey
         let task = Task { [weak self] in
             guard let self else { return }
-            await self.performLoad(zone: zone)
+            await self.performLoad(libraryKey: libraryKey)
         }
         loadTask = task
         await task.value
         // Clear the shared slot only if a newer load hasn't already replaced it.
         if generation == loadGeneration {
             loadTask = nil
-            inFlightZone = nil
+            inFlightLibraryKey = nil
+            if reloadRequested {
+                reloadRequested = false
+                await load()
+            }
         }
     }
 
-    private func performLoad(zone: String) async {
+    private func performLoad(libraryKey: String) async {
+        loadingCount += 1
         isLoading = true
         error = nil
-        defer { isLoading = false }
+        defer {
+            loadingCount -= 1
+            isLoading = loadingCount > 0
+        }
+
+        LocalCache.prepareLibrary(libraryKey)
+        LocalCache.markLibraryActive(libraryKey)
+        var snapshot = LocalCache.loadLibrarySnapshot(for: libraryKey)
+        let mutationGeneration = cloudKit.libraryMutationGeneration
+        if displayedLibraryKey != libraryKey {
+            recipes = snapshot.recipes
+            categories = snapshot.categories
+            displayedLibraryKey = libraryKey
+        }
+
         do {
-            let library = try await cloudKit.fetchLibrary()
-            // Discard stale results if the active library changed mid-fetch, so a
-            // slow old-zone fetch can't overwrite the zone the user switched to.
-            guard cloudKit.activeZoneID.zoneName == zone else { return }
-            recipes = library.recipes
-            categories = library.categories
+            let changes: LibraryChangeSet
+            do {
+                changes = try await cloudKit.fetchLibraryChanges(
+                    previousServerChangeToken: snapshot.changeToken
+                )
+            } catch let ckError as CKError where ckError.code == .changeTokenExpired {
+                // CloudKit pruned the token. Discard it and perform the rare full
+                // bootstrap; this is the only normal path that replays the zone.
+                LocalCache.clearChangeToken(for: libraryKey)
+                snapshot.changeToken = nil
+                changes = try await cloudKit.fetchLibraryChanges(previousServerChangeToken: nil)
+            }
+
+            guard !Task.isCancelled, cloudKit.activeLibraryKey == libraryKey else { return }
+            guard cloudKit.libraryMutationGeneration == mutationGeneration else {
+                // Keep optimistic/local mutation state intact. Since the token was
+                // not committed, the requested follow-up safely replays this delta.
+                reloadRequested = true
+                return
+            }
+            apply(changes, to: &snapshot)
+            await LocalCache.saveLibrary(
+                recipes: snapshot.recipes,
+                categories: snapshot.categories,
+                mealPlan: snapshot.mealPlan,
+                changeToken: changes.serverChangeToken,
+                for: libraryKey
+            )
+            guard !Task.isCancelled, cloudKit.activeLibraryKey == libraryKey else { return }
+            recipes = snapshot.recipes
+            categories = snapshot.categories
+            displayedLibraryKey = libraryKey
             retryCount = 0
-            LocalCache.save(recipes: recipes)
-            LocalCache.save(categories: categories)
+            NotificationCenter.default.post(
+                name: .libraryCacheDidSync,
+                object: nil,
+                userInfo: ["libraryKey": libraryKey]
+            )
+            NotificationCenter.default.post(name: .recipeImagesShouldRetry, object: nil)
             // Fire-and-forget so the spinner clears as soon as the fetch lands;
             // the migration mutates `recipes` on the MainActor as it saves.
-            Task { await migrateTablespoonUnitsIfNeeded() }
+            Task { await migrateTablespoonUnitsIfNeeded(libraryKey: libraryKey) }
+            scheduleImageBackfillIfNeeded(libraryKey: libraryKey)
         } catch {
+            guard !Task.isCancelled else { return }
+            print("[Library] Sync failed for \(libraryKey):", error)
             // Stay on the cached data the VM was hydrated with; only surface
             // the error (and retry) if there's nothing cached to render.
             if recipes.isEmpty {
@@ -235,6 +296,54 @@ final class RecipeLibraryViewModel: ObservableObject {
                 scheduleEmptyCacheRetry()
             }
         }
+    }
+
+    private func apply(_ changes: LibraryChangeSet, to snapshot: inout LocalCache.LibrarySnapshot) {
+        if changes.isInitial {
+            snapshot.recipes = changes.recipes
+            snapshot.categories = changes.categories
+            snapshot.mealPlan = changes.plannedMeals
+        } else {
+            for recipe in changes.recipes {
+                if let index = snapshot.recipes.firstIndex(where: { $0.id == recipe.id }) {
+                    snapshot.recipes[index] = recipe
+                } else {
+                    snapshot.recipes.append(recipe)
+                }
+            }
+            for category in changes.categories {
+                if let index = snapshot.categories.firstIndex(where: { $0.id == category.id }) {
+                    snapshot.categories[index] = category
+                } else {
+                    snapshot.categories.append(category)
+                }
+            }
+            for meal in changes.plannedMeals {
+                if let index = snapshot.mealPlan.firstIndex(where: { $0.id == meal.id }) {
+                    snapshot.mealPlan[index] = meal
+                } else {
+                    snapshot.mealPlan.append(meal)
+                }
+            }
+            snapshot.recipes.removeAll { recipe in
+                let deleted = changes.deletedRecipeIDs.contains {
+                    recipe.cloudKitRecordID == $0 || recipe.id == $0.recordName
+                }
+                if deleted { LocalImageStore.removeManagedImage(at: recipe.imageAssetURL) }
+                return deleted
+            }
+            snapshot.categories.removeAll { category in
+                changes.deletedCategoryIDs.contains {
+                    category.cloudKitRecordID == $0 || category.id == $0.recordName
+                }
+            }
+            snapshot.mealPlan.removeAll { meal in
+                changes.deletedPlannedMealIDs.contains { meal.id == $0.recordName }
+            }
+        }
+        snapshot.recipes.sort { $0.createdAt > $1.createdAt }
+        snapshot.mealPlan.sort { $0.createdAt < $1.createdAt }
+        snapshot.changeToken = changes.serverChangeToken
     }
 
     /// A first launch that can't reach CloudKit (iCloud not ready yet, a brief
@@ -246,16 +355,70 @@ final class RecipeLibraryViewModel: ObservableObject {
         guard retryCount < 3 else { return }
         retryCount += 1
         let seconds = Double(retryCount) * 2   // 2s, 4s, 6s
+        let libraryKey = cloudKit.activeLibraryKey
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
-            guard let self, self.recipes.isEmpty else { return }
+            guard let self,
+                  self.recipes.isEmpty,
+                  self.cloudKit.activeLibraryKey == libraryKey else { return }
             await self.load()
+        }
+    }
+
+    // MARK: - Missing image repair
+
+    /// Older imports may contain only a signed social thumbnail URL after the
+    /// original best-effort local download failed. Repair these records in the
+    /// background so refresh completion never waits on scraping or image upload.
+    private func scheduleImageBackfillIfNeeded(libraryKey: String) {
+        guard imageBackfillTask == nil else { return }
+        let candidates = recipes.filter { recipe in
+            let assetMissing: Bool
+            if let assetURL = recipe.imageAssetURL, assetURL.isFileURL {
+                assetMissing = !FileManager.default.fileExists(atPath: assetURL.path)
+            } else {
+                assetMissing = recipe.imageAssetURL == nil
+            }
+            return assetMissing && (recipe.imageURL != nil || recipe.sourceURL != nil)
+        }
+        guard !candidates.isEmpty else { return }
+
+        let defaultsKey = "imageBackfill.lastAttempt.v1"
+        let now = Date().timeIntervalSince1970
+        var attempts = UserDefaults.standard.dictionary(forKey: defaultsKey) as? [String: Double] ?? [:]
+        if let last = attempts[libraryKey], now - last < 24 * 60 * 60 { return }
+        attempts[libraryKey] = now
+        UserDefaults.standard.set(attempts, forKey: defaultsKey)
+
+        imageBackfillTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.imageBackfillTask = nil }
+            let service = ImportService()
+            for recipe in candidates {
+                guard !Task.isCancelled, self.cloudKit.activeLibraryKey == libraryKey else { return }
+                var localURL: URL?
+                if let remote = recipe.imageURL.flatMap(URL.init) {
+                    localURL = await service.persistImage(from: remote)
+                }
+                if localURL == nil, let sourceURL = recipe.sourceURL {
+                    localURL = try? await service.fetchThumbnail(forSourceURL: sourceURL)
+                }
+                guard let localURL,
+                      !Task.isCancelled,
+                      self.cloudKit.activeLibraryKey == libraryKey else { continue }
+                var repaired = recipe
+                repaired.imageAssetURL = localURL
+                repaired.imageRevision = nil
+                await self.save(repaired)
+            }
+            NotificationCenter.default.post(name: .recipeImagesShouldRetry, object: nil)
         }
     }
 
     // MARK: - CRUD
 
     func save(_ recipe: Recipe) async {
+        let previousImageURL = recipes.first(where: { $0.id == recipe.id })?.imageAssetURL
         do {
             let saved = try await cloudKit.save(recipe)
             if let idx = recipes.firstIndex(where: { $0.id == saved.id }) {
@@ -263,7 +426,10 @@ final class RecipeLibraryViewModel: ObservableObject {
             } else {
                 recipes.insert(saved, at: 0)
             }
-            LocalCache.save(recipes: recipes)
+            if previousImageURL != saved.imageAssetURL {
+                LocalImageStore.removeManagedImage(at: previousImageURL)
+            }
+            LocalCache.save(recipes: recipes, for: cloudKit.activeLibraryKey)
         } catch {
             self.error = error.localizedDescription
         }
@@ -273,7 +439,8 @@ final class RecipeLibraryViewModel: ObservableObject {
         do {
             try await cloudKit.delete(recipe)
             recipes.removeAll { $0.id == recipe.id }
-            LocalCache.save(recipes: recipes)
+            LocalImageStore.removeManagedImage(at: recipe.imageAssetURL)
+            LocalCache.save(recipes: recipes, for: cloudKit.activeLibraryKey)
         } catch {
             self.error = error.localizedDescription
         }
@@ -292,9 +459,9 @@ final class RecipeLibraryViewModel: ObservableObject {
     // Gated per library zone (own vs. shared) so it runs once per library and a
     // zone switch migrates the newly-active library too. Idempotent regardless:
     // a recipe with no "tbsp" units is skipped, so an extra pass is a no-op.
-    private func migrateTablespoonUnitsIfNeeded() async {
-        guard !isMigratingUnits else { return }
-        let flagKey = "unitMigration.tbspToTbsp.v1.\(cloudKit.activeZoneID.zoneName)"
+    private func migrateTablespoonUnitsIfNeeded(libraryKey: String) async {
+        guard !isMigratingUnits, cloudKit.activeLibraryKey == libraryKey else { return }
+        let flagKey = "unitMigration.tbspToTbsp.v1.\(libraryKey)"
         guard !UserDefaults.standard.bool(forKey: flagKey) else { return }
         isMigratingUnits = true
         defer { isMigratingUnits = false }
@@ -318,6 +485,7 @@ final class RecipeLibraryViewModel: ObservableObject {
 
         var savedAll = true
         for recipe in pending {
+            guard cloudKit.activeLibraryKey == libraryKey else { return }
             do {
                 let saved = try await cloudKit.save(recipe)
                 if let idx = recipes.firstIndex(where: { $0.id == saved.id }) {
@@ -331,7 +499,7 @@ final class RecipeLibraryViewModel: ObservableObject {
             }
         }
 
-        LocalCache.save(recipes: recipes)
+        LocalCache.save(recipes: recipes, for: libraryKey)
         // Only mark complete once every changed recipe persisted, so a partial
         // failure (offline mid-run) retries rather than silently leaving "tbsp".
         if savedAll { UserDefaults.standard.set(true, forKey: flagKey) }
@@ -340,26 +508,6 @@ final class RecipeLibraryViewModel: ObservableObject {
     // MARK: - Push change handling
 
     func handlePushChanges() async {
-        do {
-            let (changed, changedCats) = try await cloudKit.fetchChanges()
-            for recipe in changed {
-                if let idx = recipes.firstIndex(where: { $0.id == recipe.id }) {
-                    recipes[idx] = recipe
-                } else {
-                    recipes.insert(recipe, at: 0)
-                }
-            }
-            for cat in changedCats {
-                if let idx = categories.firstIndex(where: { $0.id == cat.id }) {
-                    categories[idx] = cat
-                } else {
-                    categories.append(cat)
-                }
-            }
-            if !changed.isEmpty { LocalCache.save(recipes: recipes) }
-            if !changedCats.isEmpty { LocalCache.save(categories: categories) }
-        } catch {
-            print("[Library] Push change error:", error)
-        }
+        await load()
     }
 }

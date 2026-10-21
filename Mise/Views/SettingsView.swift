@@ -382,12 +382,13 @@ struct SettingsView: View {
         transferStatus = nil
         defer { isExporting = false }
         do {
-            async let recipesTask = cloudKit.fetchRecipes()
-            async let categoriesTask = cloudKit.fetchCategories()
-            let (recipes, categories) = try await (recipesTask, categoriesTask)
-            let file = try LibraryTransfer.makeArchiveFile(recipes: recipes, categories: categories)
+            let library = try await cloudKit.fetchLibrary()
+            let file = try LibraryTransfer.makeArchiveFile(
+                recipes: library.recipes,
+                categories: library.categories
+            )
             exportFile = ExportFile(url: file)
-            transferStatus = "Exported \(recipes.count) recipes and \(categories.count) categories."
+            transferStatus = "Exported \(library.recipes.count) recipes and \(library.categories.count) categories."
         } catch {
             transferStatus = "Export failed: \(error.localizedDescription)"
         }

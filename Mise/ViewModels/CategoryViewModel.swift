@@ -12,25 +12,28 @@ final class CategoryViewModel: ObservableObject {
 
     init(cloudKit: CloudKitService) {
         self.cloudKit = cloudKit
-        self.categories = LocalCache.loadCategories()
+        self.categories = LocalCache.loadLastLibrarySnapshot().categories
     }
 
     func load() async {
         isLoading = true
         defer { isLoading = false }
-        do {
-            categories = try await cloudKit.fetchCategories()
-            // Seed defaults if empty
-            if categories.isEmpty {
+        let libraryKey = cloudKit.activeLibraryKey
+        LocalCache.prepareLibrary(libraryKey)
+        let snapshot = LocalCache.loadLibrarySnapshot(for: libraryKey)
+        categories = snapshot.categories
+
+        // Seed defaults only after a successful library bootstrap. An offline
+        // empty cache must not be mistaken for a genuinely empty server library.
+        if categories.isEmpty, snapshot.changeToken != nil {
+            do {
                 for cat in Category.defaults {
                     let saved = try await cloudKit.save(cat)
                     categories.append(saved)
                 }
-            }
-            LocalCache.save(categories: categories)
-        } catch {
-            if categories.isEmpty {
-                self.error = error.localizedDescription
+                LocalCache.save(categories: categories, for: libraryKey)
+            } catch {
+                if categories.isEmpty { self.error = error.localizedDescription }
             }
         }
     }
@@ -43,7 +46,7 @@ final class CategoryViewModel: ObservableObject {
             } else {
                 categories.append(saved)
             }
-            LocalCache.save(categories: categories)
+            LocalCache.save(categories: categories, for: cloudKit.activeLibraryKey)
         } catch {
             self.error = error.localizedDescription
         }
@@ -53,7 +56,7 @@ final class CategoryViewModel: ObservableObject {
         do {
             try await cloudKit.delete(category)
             categories.removeAll { $0.id == category.id }
-            LocalCache.save(categories: categories)
+            LocalCache.save(categories: categories, for: cloudKit.activeLibraryKey)
         } catch {
             self.error = error.localizedDescription
         }

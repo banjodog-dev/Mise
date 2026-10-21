@@ -299,6 +299,12 @@ final class ImportService {
         }
     }
 
+    /// Used by the library's background repair pass before it falls back to
+    /// re-scraping the original source URL.
+    func persistImage(from remoteURL: URL) async -> URL? {
+        await cachedImage(from: remoteURL)
+    }
+
     // MARK: - Reel frame image
 
     /// Extracts candidate frames from the reel, asks the backend which best

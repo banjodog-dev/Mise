@@ -20,7 +20,7 @@ final class MealPlanViewModel: ObservableObject {
         self.cloudKit = cloudKit
         // Hydrate from the on-disk cache so the planner renders before — and at
         // all when offline — the CloudKit fetch completes.
-        self.plannedMeals = LocalCache.loadMealPlan()
+        self.plannedMeals = LocalCache.loadLastLibrarySnapshot().mealPlan
     }
 
     /// Meals scheduled on the given day, in the order they were added.
@@ -38,15 +38,11 @@ final class MealPlanViewModel: ObservableObject {
         guard pendingWrites == 0 else { return }
         isLoading = true
         defer { isLoading = false }
-        do {
-            let fetched = try await cloudKit.fetchPlannedMeals()
-            guard pendingWrites == 0 else { return }
-            plannedMeals = fetched
-            LocalCache.save(mealPlan: plannedMeals)
-        } catch {
-            // Keep cached data; only surface the error if there's nothing.
-            if plannedMeals.isEmpty { self.error = error.localizedDescription }
-        }
+        let libraryKey = cloudKit.activeLibraryKey
+        LocalCache.prepareLibrary(libraryKey)
+        let fetched = LocalCache.loadMealPlan(for: libraryKey)
+        guard pendingWrites == 0 else { return }
+        plannedMeals = fetched
     }
 
     // MARK: - Mutations
@@ -54,7 +50,7 @@ final class MealPlanViewModel: ObservableObject {
     func add(recipe: Recipe, date: Date) async {
         let meal = PlannedMeal(recipeID: recipe.id, recipeTitle: recipe.title, date: date)
         plannedMeals.append(meal)
-        LocalCache.save(mealPlan: plannedMeals)
+        LocalCache.save(mealPlan: plannedMeals, for: cloudKit.activeLibraryKey)
 
         pendingWrites += 1
         defer { pendingWrites -= 1 }
@@ -64,7 +60,7 @@ final class MealPlanViewModel: ObservableObject {
 
     func remove(_ meal: PlannedMeal) async {
         plannedMeals.removeAll { $0.id == meal.id }
-        LocalCache.save(mealPlan: plannedMeals)
+        LocalCache.save(mealPlan: plannedMeals, for: cloudKit.activeLibraryKey)
 
         pendingWrites += 1
         defer { pendingWrites -= 1 }

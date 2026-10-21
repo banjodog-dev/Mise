@@ -2,6 +2,7 @@ import Foundation
 import CloudKit
 import Combine
 import UIKit
+import CryptoKit
 
 // MARK: - Local image storage
 //
@@ -9,7 +10,7 @@ import UIKit
 // survive temp-dir purges and CKAsset cache evictions. This URL is what we
 // store in Recipe.imageAssetURL on this device; CloudKit syncs the file as a
 // CKAsset, and other devices receive it via CKAsset.fileURL on fetch.
-enum LocalImageStore {
+nonisolated enum LocalImageStore {
     static var directory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("RecipeImages", isDirectory: true)
@@ -30,9 +31,13 @@ enum LocalImageStore {
     /// re-fetch overwrites in place rather than accumulating files. Being under
     /// `directory` it reads as `isManaged`, so a subsequent save() preserves this
     /// stable URL instead of reverting to a volatile CKAsset path.
-    static func fetchedImageURL(recipeID: String) -> URL {
-        directory
-            .appendingPathComponent("fetched-\(recipeID)")
+    static func fetchedImageURL(recipeID: String, zoneID: CKRecordZone.ID) -> URL {
+        let identity = "\(zoneID.ownerName)|\(zoneID.zoneName)|\(recipeID)"
+        let digest = SHA256.hash(data: Data(identity.utf8))
+            .map { String(format: "%02x", $0) }
+            .joined()
+        return directory
+            .appendingPathComponent("fetched-\(digest)")
             .appendingPathExtension("jpg")
     }
 
@@ -40,6 +45,14 @@ enum LocalImageStore {
         let dirPath = directory.standardizedFileURL.path
         return url.isFileURL
             && url.standardizedFileURL.path.hasPrefix(dirPath + "/")
+    }
+
+    static func removeManagedImage(at url: URL?) {
+        guard let url, isManaged(url) else { return }
+        let fm = FileManager.default
+        try? fm.removeItem(at: url)
+        try? fm.removeItem(at: url.appendingPathExtension("revision"))
+        try? fm.removeItem(at: url.appendingPathExtension("incoming"))
     }
 }
 
@@ -90,6 +103,7 @@ enum CloudKitError: Error, LocalizedError {
     case noAccount
     case zoneNotFound
     case encodingFailed
+    case timedOut
     case unknown(Error)
 
     var errorDescription: String? {
@@ -97,6 +111,7 @@ enum CloudKitError: Error, LocalizedError {
         case .noAccount:      return "iCloud account required. Sign in under Settings → Apple ID."
         case .zoneNotFound:   return "Shared zone not found."
         case .encodingFailed: return "Failed to encode record data."
+        case .timedOut:       return "The library refresh timed out. Your cached recipes are still available."
         case .unknown(let e): return e.localizedDescription
         }
     }
@@ -141,6 +156,22 @@ final class CloudKitService: ObservableObject {
     /// CloudKitService+MealPlan can read/write the active library's zone.
     var activeDB: CKDatabase { isShared ? sharedDB : privateDB }
     var activeZoneID: CKRecordZone.ID = CK.zoneID
+
+    /// Stable, collision-free identity for cache and in-flight work. A shared
+    /// zone usually has the same `zoneName` as the recipient's own zone; the
+    /// database scope and owner name are what distinguish them.
+    var activeLibraryKey: String {
+        let scope = isShared ? "shared" : "private"
+        return "\(scope)|\(activeZoneID.ownerName)|\(activeZoneID.zoneName)"
+    }
+
+    /// Changes as soon as any local library mutation begins. A zone sync uses
+    /// this to avoid committing a snapshot captured over an in-flight save/delete.
+    private(set) var libraryMutationGeneration = 0
+
+    func noteLibraryMutation() {
+        libraryMutationGeneration &+= 1
+    }
 
     /// Whether the grocery zone has been created this session. Not private so
     /// CloudKitService+Grocery can guard its ensure call.
@@ -214,18 +245,20 @@ final class CloudKitService: ObservableObject {
     /// hang indefinitely on a stalled or offline connection (the default
     /// resource timeout is a week). Without this the launch spinner can spin
     /// forever when the device is offline with an empty cache.
-    nonisolated private static func boundedConfiguration() -> CKOperation.Configuration {
+    nonisolated static func boundedConfiguration() -> CKOperation.Configuration {
         let config = CKOperation.Configuration()
         config.qualityOfService = .userInitiated
-        config.timeoutIntervalForRequest = 30
-        config.timeoutIntervalForResource = 60
+        config.timeoutIntervalForRequest = 15
+        config.timeoutIntervalForResource = 20
         return config
     }
 
     /// Fetches all records from the zone using zone changes (no index required).
-    private func fetchAllRecords() async throws -> [CKRecord] {
+    private func fetchAllRecords(desiredKeys: [CKRecord.FieldKey]? = nil) async throws -> [CKRecord] {
         var records: [CKRecord] = []
         let config = CKFetchRecordZoneChangesOperation.ZoneConfiguration()
+        config.desiredKeys = desiredKeys
+        let database = activeDB
         let operation = CKFetchRecordZoneChangesOperation(
             recordZoneIDs: [activeZoneID],
             configurationsByRecordZoneID: [activeZoneID: config]
@@ -236,14 +269,18 @@ final class CloudKitService: ObservableObject {
                 records.append(record)
             }
         }
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            operation.fetchRecordZoneChangesResultBlock = { result in
-                switch result {
-                case .success: continuation.resume()
-                case .failure(let e): continuation.resume(throwing: e)
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                operation.fetchRecordZoneChangesResultBlock = { result in
+                    switch result {
+                    case .success: continuation.resume()
+                    case .failure(let e): continuation.resume(throwing: e)
+                    }
                 }
+                database.add(operation)
             }
-            activeDB.add(operation)
+        } onCancel: {
+            operation.cancel()
         }
         return records
     }
@@ -335,24 +372,38 @@ final class CloudKitService: ObservableObject {
     /// persisting that volatile path in the recipe cache leaves a dead file URL
     /// that wins over the remote fallback and shows a permanent placeholder.
     /// Copying once, on fetch, makes photos survive launches with no network
-    /// round-trip. Re-copies only when the byte size differs, so an unchanged
-    /// photo isn't rewritten on every fetch.
-    nonisolated private static func persistFetchedImage(for record: CKRecord, recipeID: String) -> URL? {
+    /// round-trip. A sidecar record revision avoids rewriting unchanged assets
+    /// while still detecting same-sized replacements.
+    nonisolated static func persistFetchedImage(for record: CKRecord, recipeID: String) -> URL? {
         guard let asset = record["imageAsset"] as? CKAsset, let src = asset.fileURL else { return nil }
         let fm = FileManager.default
-        let dest = LocalImageStore.fetchedImageURL(recipeID: recipeID)
-        let srcSize = (try? src.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -1
-        let destSize = try? dest.resourceValues(forKeys: [.fileSizeKey]).fileSize
-        if let destSize, srcSize >= 0, destSize == srcSize {
-            return dest   // identical copy already on disk
+        let dest = LocalImageStore.fetchedImageURL(
+            recipeID: recipeID,
+            zoneID: record.recordID.zoneID
+        )
+        let revisionURL = dest.appendingPathExtension("revision")
+        let revision = record.recordChangeTag
+            ?? record.modificationDate.map { String($0.timeIntervalSince1970) }
+            ?? "unknown"
+        if fm.fileExists(atPath: dest.path),
+           (try? String(contentsOf: revisionURL, encoding: .utf8)) == revision {
+            return dest
         }
         do {
-            if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
-            try fm.copyItem(at: src, to: dest)
+            let replacement = dest.appendingPathExtension("incoming")
+            if fm.fileExists(atPath: replacement.path) { try fm.removeItem(at: replacement) }
+            try fm.copyItem(at: src, to: replacement)
+            if fm.fileExists(atPath: dest.path) {
+                _ = try fm.replaceItemAt(dest, withItemAt: replacement)
+            } else {
+                try fm.moveItem(at: replacement, to: dest)
+            }
+            try revision.write(to: revisionURL, atomically: true, encoding: .utf8)
             return dest
         } catch {
             // Copy failed (e.g. the volatile asset was already purged): fall back
             // to the volatile URL; RecipeImage's remote fallback covers the rest.
+            if fm.fileExists(atPath: dest.path) { return dest }
             return src
         }
     }
@@ -361,12 +412,15 @@ final class CloudKitService: ObservableObject {
 
     @discardableResult
     func save(_ recipe: Recipe) async throws -> Recipe {
+        noteLibraryMutation()
+        let database = activeDB
+        let zoneID = activeZoneID
         let existingRecord: CKRecord? = recipe.cloudKitRecordID.flatMap { id in
             CKRecord(recordType: Recipe.recordType, recordID: id)
         }
         let zoneRecord = existingRecord ?? CKRecord(
             recordType: Recipe.recordType,
-            recordID: CKRecord.ID(recordName: recipe.id, zoneID: activeZoneID)
+            recordID: CKRecord.ID(recordName: recipe.id, zoneID: zoneID)
         )
 
         // Attach a CKAsset when we have a local file to upload. Two cases:
@@ -384,6 +438,7 @@ final class CloudKitService: ObservableObject {
 
         if let assetURL = recipe.imageAssetURL,
            LocalImageStore.isManaged(assetURL),
+           recipe.imageRevision == nil,
            FileManager.default.fileExists(atPath: assetURL.path) {
             imageFileURL = assetURL
         } else if !isExtension, recipe.imageAssetURL == nil,
@@ -393,9 +448,9 @@ final class CloudKitService: ObservableObject {
         }
 
         let record = recipe.toRecord(existingRecord: zoneRecord, imageFileURL: imageFileURL)
-        print("[CK] Saving recipe '\(recipe.title)' to zone \(activeZoneID.zoneName)")
+        print("[CK] Saving recipe '\(recipe.title)' to zone \(zoneID.zoneName)")
         do {
-            let (saveResults, _) = try await activeDB.modifyRecords(
+            let (saveResults, _) = try await database.modifyRecords(
                 saving: [record],
                 deleting: [],
                 savePolicy: .changedKeys
@@ -408,6 +463,7 @@ final class CloudKitService: ObservableObject {
             if let tmp = tempFileToCleanup { try? FileManager.default.removeItem(at: tmp) }
             var updated = recipe
             updated.cloudKitRecordID = saved.recordID
+            updated.imageRevision = saved.recordChangeTag
             updated.imageRemoved = false
             // Prefer the stable LocalImageStore URL if we just uploaded a managed
             // local file — CKAsset.fileURL on the returned record may point into
@@ -445,13 +501,17 @@ final class CloudKitService: ObservableObject {
 
     func delete(_ recipe: Recipe) async throws {
         guard let recordID = recipe.cloudKitRecordID else { return }
-        try await activeDB.deleteRecord(withID: recordID)
+        noteLibraryMutation()
+        let database = activeDB
+        try await database.deleteRecord(withID: recordID)
     }
 
     // MARK: - Fetch categories
 
     func fetchCategories() async throws -> [Category] {
-        let records = try await fetchAllRecords()
+        // The zone also contains recipes and their CKAssets. Restricting fields
+        // keeps this lightweight for the share extension and import/export paths.
+        let records = try await fetchAllRecords(desiredKeys: ["id", "name", "icon", "color"])
         return await Self.decodeCategories(from: records)
     }
 
@@ -459,15 +519,18 @@ final class CloudKitService: ObservableObject {
 
     @discardableResult
     func save(_ category: Category) async throws -> Category {
+        noteLibraryMutation()
+        let database = activeDB
+        let zoneID = activeZoneID
         let existingRecord: CKRecord? = category.cloudKitRecordID.flatMap { id in
             CKRecord(recordType: Category.recordType, recordID: id)
         }
         let zoneRecord = existingRecord ?? CKRecord(
             recordType: Category.recordType,
-            recordID: CKRecord.ID(recordName: category.id, zoneID: activeZoneID)
+            recordID: CKRecord.ID(recordName: category.id, zoneID: zoneID)
         )
         let record = category.toRecord(existingRecord: zoneRecord)
-        let (saveResults, _) = try await activeDB.modifyRecords(
+        let (saveResults, _) = try await database.modifyRecords(
             saving: [record],
             deleting: [],
             savePolicy: .changedKeys
@@ -483,7 +546,9 @@ final class CloudKitService: ObservableObject {
 
     func delete(_ category: Category) async throws {
         guard let recordID = category.cloudKitRecordID else { return }
-        try await activeDB.deleteRecord(withID: recordID)
+        noteLibraryMutation()
+        let database = activeDB
+        try await database.deleteRecord(withID: recordID)
     }
 
     // MARK: - CloudKit Sharing (owner → participant)
@@ -655,7 +720,7 @@ final class CloudKitService: ObservableObject {
         guard let zoneID = sharedZoneID else { return }
         _ = try await sharedDB.deleteRecordZone(withID: zoneID)
         if (try? await sharedDB.subscription(for: CK.sharedZoneSubscriptionID)) != nil {
-            try? await sharedDB.deleteSubscription(withID: CK.sharedZoneSubscriptionID)
+            _ = try? await sharedDB.deleteSubscription(withID: CK.sharedZoneSubscriptionID)
         }
         sharedZoneID = nil
         sharedLibraryAvailable = false
