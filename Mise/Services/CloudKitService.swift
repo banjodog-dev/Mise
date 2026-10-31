@@ -441,8 +441,8 @@ final class CloudKitService: ObservableObject {
     // MARK: - Save recipe
 
     @discardableResult
-    func save(_ recipe: Recipe) async throws -> Recipe {
-        noteLibraryMutation()
+    func save(_ recipe: Recipe, lastOpenedOnly: Bool = false) async throws -> Recipe {
+        if !lastOpenedOnly { noteLibraryMutation() }
         let database = activeDB
         let zoneID = activeZoneID
         let existingRecord: CKRecord? = recipe.cloudKitRecordID.flatMap { id in
@@ -452,6 +452,18 @@ final class CloudKitService: ObservableObject {
             recordType: Recipe.recordType,
             recordID: CKRecord.ID(recordName: recipe.id, zoneID: zoneID)
         )
+
+        if lastOpenedOnly {
+            zoneRecord["lastOpened"] = recipe.lastOpened as? CKRecordValue
+            let (results, _) = try await database.modifyRecords(
+                saving: [zoneRecord], deleting: [], savePolicy: .changedKeys
+            )
+            guard let result = results[zoneRecord.recordID] else {
+                throw CloudKitError.unknown(NSError(domain: "CK", code: -1))
+            }
+            _ = try result.get()
+            return recipe
+        }
 
         // Attach a CKAsset when we have a local file to upload. Two cases:
         //   1. User picked a photo in the editor — the URL lives in our managed
