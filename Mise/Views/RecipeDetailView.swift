@@ -189,18 +189,18 @@ struct RecipeDetailView: View {
     }
 
     private var recipeOverview: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            heroImage
+        VStack(alignment: .leading, spacing: 12) {
+            heroImage(imageHeight: 140, placeholderHeight: 140)
             titleBlock.padding(.horizontal, 20)
         }
-        .padding(.bottom, 20)
+        .padding(.bottom, 12)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func splitContent(_ columns: DetailColumns) -> some View {
         VStack(spacing: 0) {
             if !columns.isFold {
-                ScrollView { recipeOverview }
-                    .frame(height: min(240, visibleHeight * 0.4))
+                recipeOverview
             }
             HStack(alignment: .top, spacing: 0) {
                 if layoutDirection == .rightToLeft {
@@ -222,8 +222,7 @@ struct RecipeDetailView: View {
     private func ingredientColumn(showOverview: Bool) -> some View {
         VStack(spacing: 0) {
             if showOverview {
-                ScrollView { recipeOverview }
-                    .frame(height: min(240, visibleHeight * 0.4))
+                recipeOverview
             }
             ingredientScroll
         }
@@ -289,8 +288,12 @@ struct RecipeDetailView: View {
         min(220, max(100, visibleHeight * 0.35))
     }
 
-    @ViewBuilder
     private var heroImage: some View {
+        heroImage(imageHeight: imageHeroHeight, placeholderHeight: placeholderHeroHeight)
+    }
+
+    @ViewBuilder
+    private func heroImage(imageHeight: CGFloat, placeholderHeight: CGFloat) -> some View {
         if let url = imageURL {
             let hero = GeometryReader { geometry in
                 RecipeImage(cacheID: vm.recipe.id, url: url, fallbackURL: vm.recipe.imageURL.flatMap(URL.init),
@@ -298,7 +301,7 @@ struct RecipeDetailView: View {
                                    targetSize: max(geometry.size.width, 300), iconSize: 48)
             }
                 .frame(maxWidth: .infinity)
-                .frame(height: imageHeroHeight)
+                .frame(height: imageHeight)
                 .clipped()
             // Reel thumbnails carry a baked-in play button; tapping the photo
             // opens the source video (or page) the recipe was imported from.
@@ -310,7 +313,7 @@ struct RecipeDetailView: View {
         } else {
             MiseTheme.surface
                 .frame(maxWidth: .infinity)
-                .frame(height: placeholderHeroHeight)
+                .frame(height: placeholderHeight)
                 .overlay { placeholderContent }
         }
     }
