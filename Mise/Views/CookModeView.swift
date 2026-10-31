@@ -21,6 +21,7 @@ struct CookModeView: View {
     @State private var page = 0                  // 0 = mise en place, 1...n = steps
     @State private var checked: Set<String> = [] // ticked ingredient ids
     @State private var showIngredients = false
+    @State private var showAllIngredients = false
 
     private var stepCount: Int { recipe.steps.count }
 
@@ -60,8 +61,9 @@ struct CookModeView: View {
             timers.activeCookViews.remove(presentationID)
             UIApplication.shared.isIdleTimerDisabled = !timers.activeCookViews.isEmpty
         }
+        .onChange(of: page) { _, _ in showAllIngredients = false }
         .sheet(isPresented: $showIngredients) {
-            IngredientSheet(recipe: recipe, checked: $checked)
+            IngredientSheet(recipe: recipe, checked: $checked, page: page, showAll: $showAllIngredients)
         }
     }
 
@@ -169,10 +171,21 @@ private struct MiseEnPlacePage: View {
 struct IngredientChecklist: View {
     let recipe: Recipe
     @Binding var checked: Set<String>
+    var ingredientIDs: Set<String>? = nil
+
+    private var ingredients: [Ingredient] {
+        guard let ingredientIDs else { return recipe.ingredients }
+        return recipe.ingredients.filter { ingredientIDs.contains($0.id) }
+    }
 
     var body: some View {
-        let groups = groupBySection(recipe.ingredients) { $0.section }
+        let groups = groupBySection(ingredients) { $0.section }
         VStack(spacing: 14) {
+            if ingredients.isEmpty, ingredientIDs != nil {
+                Text("No ingredients for this step")
+                    .font(.caption)
+                    .foregroundStyle(MiseTheme.textSecondary)
+            }
             ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
                 VStack(alignment: .leading, spacing: 0) {
                     if let title = group.section {
@@ -241,12 +254,14 @@ struct IngredientChecklist: View {
 private struct IngredientSheet: View {
     let recipe: Recipe
     @Binding var checked: Set<String>
+    let page: Int
+    @Binding var showAll: Bool
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                IngredientChecklist(recipe: recipe, checked: $checked)
+                StepIngredientPanel(recipe: recipe, page: page, checked: $checked, showAll: $showAll)
                     .padding(20)
             }
             .background(MiseTheme.background)
@@ -431,3 +446,32 @@ private func cookFormatNumber(_ value: Double) -> String {
     value.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(value))" : String(value)
 }
 
+
+// Shared ingredient controls for the chair pane and full-screen sheet.
+struct StepIngredientPanel: View {
+    let recipe: Recipe
+    let page: Int
+    @Binding var checked: Set<String>
+    @Binding var showAll: Bool
+
+    private var visibleIDs: Set<String>? {
+        guard page > 0, !showAll else { return nil }
+        return Set(StepIngredientMatcher.mapping(for: recipe)[page - 1] ?? [])
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Ingredients · \(recipe.servings) servings").font(.headline)
+                Spacer(minLength: 4)
+                if page > 0 {
+                    Button(showAll ? "This step" : "All ingredients") { showAll.toggle() }
+                        .font(.caption)
+                        .foregroundStyle(MiseTheme.textSecondary)
+                        .buttonStyle(.plain)
+                }
+            }
+            IngredientChecklist(recipe: recipe, checked: $checked, ingredientIDs: visibleIDs)
+        }
+    }
+}

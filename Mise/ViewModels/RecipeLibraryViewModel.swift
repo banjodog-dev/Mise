@@ -624,6 +624,7 @@ private extension RecipeLibraryViewModel {
         switch index {
         case 0: items = [
             ("sourdough bread", 2, "slices"),
+            ("oil", 0.5, "tsp"),
             ("avocado", 1, ""),
             ("lemon juice", 1, "tsp"),
             ("olive oil", 1, "tsp"),
@@ -778,92 +779,92 @@ private extension RecipeLibraryViewModel {
         let instructions: [String]
         switch index {
         case 0: instructions = [
-            "Halve the tomatoes and toss with olive oil and a pinch of salt. Let them stand for 5 minutes while you prepare the toast so their juices mingle with the oil.",
-            "Mash the avocado with lemon juice and the remaining salt, leaving a few small chunks for texture.",
-            "Toast the sourdough until crisp and golden on both sides. Spread the avocado generously over each slice.",
-            "Spoon over the tomatoes and their juices, then finish with chilli flakes. Serve immediately while the bread is still warm.",
+            "Halve the cherry tomatoes and toss with olive oil and a pinch of sea salt. Let them stand for 5 minutes while you prepare the toast so their juices mingle.",
+            "Mash the avocado with lemon juice and the remaining sea salt, leaving a few small chunks for texture.",
+            "Brush the sourdough bread with oil and toast until crisp and golden on both sides. Spread the avocado generously over each slice.",
+            "Spoon over the cherry tomatoes and their juices, then finish with chilli flakes. Serve immediately while the bread is still warm.",
         ]
         case 1: instructions = [
-            "Whisk the flour, baking powder and sugar in a bowl. In a jug, combine the milk and beaten egg.",
+            "Whisk the plain flour, baking powder and caster sugar in a bowl. In a jug, combine the milk and beaten egg.",
             "Pour the wet mixture into the dry ingredients and stir just until combined; a few small lumps will keep the pancakes tender. Fold in the blueberries.",
             "Melt a little butter in a frying pan over medium heat. Cook small ladlefuls of batter until bubbles appear, then flip and cook until golden underneath.",
             "Repeat with the remaining batter, adding butter as needed. Stack the pancakes and drizzle with maple syrup before serving.",
         ]
         case 2: instructions = [
-            "Stir the oats, milk, yoghurt, chia seeds and honey together in a jar, scraping the bottom to make sure no dry oats remain.",
+            "Stir the rolled oats, milk, Greek yoghurt, chia seeds and honey together in a jar, scraping the bottom to make sure no dry oats remain.",
             "Cover and refrigerate for at least six hours or overnight, giving the chia seeds time to thicken the mixture.",
             "In the morning, stir well and add a splash of milk if you prefer a looser consistency.",
             "Top with raspberries and chopped almonds just before eating so the nuts stay crunchy.",
         ]
         case 3: instructions = [
-            "Dice the onion and pepper. Soften them in olive oil over medium heat for 8 minutes, stirring occasionally until the edges begin to colour.",
-            "Add the minced garlic, cumin and paprika and stir for 1 minute. Pour in the tomatoes and simmer until the sauce is thick enough to hold a shallow well.",
-            "Make two wells in the sauce and crack an egg into each. Cover the pan and cook gently until the whites are set and the yolks remain soft.",
+            "Dice the onion and red pepper. Soften them in olive oil over medium heat for 8 minutes, stirring occasionally until the edges begin to colour.",
+            "Add the minced garlic, ground cumin and smoked paprika and stir for 1 minute. Pour in the chopped tomatoes and simmer until the sauce is thick enough to hold a shallow well.",
+            "Make two wells in the sauce and crack the eggs into them. Cover the pan and cook gently until the whites are set and the yolks remain soft.",
             "Scatter with chopped parsley and serve straight from the pan, spooning plenty of tomato sauce alongside each egg.",
         ]
         case 4: instructions = [
-            "Whisk the egg, milk and vanilla in a shallow dish. In a separate bowl, beat the ricotta with lemon zest and half the honey until creamy.",
+            "Whisk the egg, milk and vanilla extract in a shallow dish. In a separate bowl, beat the ricotta with lemon zest and half the honey until creamy.",
             "Dip the brioche into the egg mixture, turning once and allowing it to soak briefly without becoming so soft that it falls apart.",
             "Heat the butter in a frying pan and cook the soaked slices for 2-3 minutes on each side, until golden and set in the centre.",
-            "Spread the warm toast with lemon ricotta, pile the berries on top and drizzle with the remaining honey.",
+            "Spread the warm toast with lemon ricotta, pile the mixed berries on top and drizzle with the remaining honey.",
         ]
         case 5: instructions = [
-            "Keep the stock hot in a small saucepan. Slice the mushrooms and brown them in half the butter, working in batches if necessary so they fry rather than steam.",
-            "Set the mushrooms aside. Soften the chopped onion in the remaining butter, add the garlic and thyme, then stir in the rice until every grain looks glossy.",
-            "Pour in the wine and stir until absorbed. Add hot stock a ladle at a time, stirring frequently and waiting until each addition is mostly absorbed before adding more.",
+            "Keep the vegetable stock hot in a small saucepan. Slice the mushrooms and brown them in half the butter, working in batches if necessary so they fry rather than steam.",
+            "Set the mushrooms aside. Soften the chopped onion in the remaining butter, add the garlic and thyme leaves, then stir in the arborio rice until every grain looks glossy.",
+            "Pour in the white wine and stir until absorbed. Add hot vegetable stock a ladle at a time, stirring frequently and waiting until each addition is mostly absorbed before adding more.",
             "After about twenty minutes, when the rice is tender with a little bite, fold in the mushrooms and Parmesan. Rest for 2 minutes and serve while loose and creamy.",
         ]
         case 6: instructions = [
-            "Heat the oven to 200°C. Cut the potatoes and carrot into even pieces and toss with half the olive oil and salt in a roasting tin.",
-            "Pat the chicken dry and rub with the remaining oil and salt. Place over the vegetables with the crushed garlic, rosemary and lemon wedge.",
+            "Heat the oven to 200°C. Cut the potatoes and carrot into even pieces and toss with half the olive oil and sea salt in a roasting tin.",
+            "Pat the chicken leg quarter dry and rub with the remaining olive oil and sea salt. Place over the vegetables with the crushed garlic, rosemary and lemon wedge.",
             "Roast for 45-55 minutes, turning the vegetables halfway through, until the chicken reaches 75°C at the thickest part away from the bone.",
             "Transfer the chicken to a warm plate and rest for 10 minutes. Toss the vegetables through the roasting juices and serve with the rested chicken.",
         ]
         case 7: instructions = [
-            "Press the tofu between clean towels, then cut into cubes. Cook the rice according to the packet instructions and keep covered until ready to serve.",
-            "Toss the tofu with cornflour. Heat the neutral oil in a large frying pan and fry the cubes, turning gently until crisp and golden on several sides.",
+            "Press the firm tofu between clean towels, then cut into cubes. Cook the rice according to the packet instructions and keep covered until ready to serve.",
+            "Toss the firm tofu with cornflour. Heat the neutral oil in a large frying pan and fry the cubes, turning gently until crisp and golden on several sides.",
             "Steam the broccoli until just tender and shave the carrot into ribbons. Whisk the soy sauce, sesame oil and lime juice together for the dressing.",
             "Divide the rice between bowls and arrange the tofu and vegetables on top. Spoon over the dressing just before eating to keep the tofu crisp.",
         ]
         case 8: instructions = [
-            "Bring a large pan of salted water to the boil. Gently warm the olive oil and sliced garlic in a separate pan until fragrant but not browned.",
-            "Add the tomatoes and simmer for 15 minutes, stirring occasionally and crushing any large pieces with the back of a spoon.",
-            "Cook the spaghetti until just al dente. Reserve a mug of cooking water before draining, then transfer the pasta straight into the sauce.",
-            "Toss with a splash of pasta water until glossy. Tear in the basil, adjust the seasoning and serve with freshly grated Parmesan.",
+            "Bring a large pan of water seasoned with sea salt to the boil. Gently warm the olive oil and sliced garlic in a separate pan until fragrant but not browned.",
+            "Add the chopped tomatoes and simmer for 15 minutes, stirring occasionally and crushing any large pieces with the back of a spoon.",
+            "Cook the dried spaghetti until just al dente. Reserve a mug of cooking water before draining, then transfer the pasta straight into the sauce.",
+            "Toss with a splash of pasta water until glossy. Tear in the fresh basil, adjust the seasoning and serve with freshly grated Parmesan.",
         ]
         case 9: instructions = [
-            "Boil the potatoes in salted water until tender, then drain. Stir the mustard with lemon juice, chopped dill and half the olive oil.",
-            "Pat the salmon dry. Heat the remaining oil in a non-stick pan and cook skin-side down until the skin is crisp, then turn and cook until the centre flakes easily.",
+            "Boil the baby potatoes in salted water until tender, then drain. Stir the Dijon mustard with lemon juice, chopped dill and half the olive oil.",
+            "Pat the salmon fillet dry. Heat the remaining olive oil in a non-stick pan and cook skin-side down until the skin is crisp, then turn and cook until the centre flakes easily.",
             "Add the peas to a small pan with a splash of water. Once hot, fold in the spinach and stir just until wilted, then drain excess liquid.",
             "Divide the greens and potatoes between plates, add the salmon and spoon the lemon and dill dressing over everything.",
         ]
         case 10: instructions = [
-            "Cook the rice according to the packet instructions. Meanwhile, finely chop the onion and soften it in the oil over medium heat.",
+            "Cook the basmati rice according to the packet instructions. Meanwhile, finely chop the onion and soften it in the neutral oil over medium heat.",
             "Add the grated ginger, minced garlic and curry powder. Stir for 1 minute until fragrant, adding a splash of water if the spices begin to catch.",
-            "Stir in the chickpeas, tomatoes and coconut milk. Simmer uncovered for 15 minutes, stirring occasionally, until the sauce thickens around the chickpeas.",
+            "Stir in the drained chickpeas, chopped tomatoes and coconut milk. Simmer uncovered for 15 minutes, stirring occasionally, until the sauce thickens around the chickpeas.",
             "Fold in the spinach and cook until wilted. Taste for seasoning and serve the curry over the hot basmati rice.",
         ]
         case 11: instructions = [
-            "Heat the oven to 200°C. Peel and cube the squash, toss with half the oil and roast for 30 minutes until tender and caramelised at the edges.",
-            "Chop the onion and carrot and soften in the remaining oil in a saucepan. Stir in the cumin and cook briefly until fragrant.",
-            "Add the roasted squash and stock. Simmer for 10 minutes, then blend carefully until smooth, adding a little more water if the soup is too thick.",
-            "Season to taste and ladle into warm bowls. Swirl in the cream and scatter toasted pumpkin seeds over the top just before serving.",
+            "Heat the oven to 200°C. Peel and cube the butternut squash, toss with half the olive oil and roast for 30 minutes until tender and caramelised at the edges.",
+            "Chop the onion and carrot and soften in the remaining olive oil in a saucepan. Stir in the ground cumin and cook briefly until fragrant.",
+            "Add the roasted butternut squash and vegetable stock. Simmer for 10 minutes, then blend carefully until smooth, adding a little more water if the soup is too thick.",
+            "Season to taste and ladle into warm bowls. Swirl in the double cream and scatter toasted pumpkin seeds over the top just before serving.",
         ]
         case 12: instructions = [
-            "Finely shred the cabbage and toss with half the lime juice and a pinch of salt. Stir the remaining lime juice into the yoghurt to make a quick sauce.",
-            "Cut the fish into thick strips, pat dry and rub with paprika and oil. Fry over medium-high heat until lightly browned and opaque all the way through.",
-            "Warm the tortillas in a dry frying pan, stacking them under a clean towel so they stay soft while you finish the fish.",
+            "Finely shred the red cabbage and toss with half the lime juice and a pinch of salt. Stir the remaining lime juice into the Greek yoghurt to make a quick sauce.",
+            "Cut the white fish fillet into thick strips, pat dry and rub with smoked paprika and neutral oil. Fry over medium-high heat until lightly browned and opaque all the way through.",
+            "Warm the small tortillas in a dry frying pan, stacking them under a clean towel so they stay soft while you finish the fish.",
             "Fill each tortilla with cabbage, flaked fish and sliced avocado. Spoon over the lime yoghurt and finish with coriander leaves.",
         ]
         case 13: instructions = [
             "Heat the oven to 190°C. Soften the minced garlic in olive oil, add the passata and simmer for 10 minutes while you prepare the filling.",
-            "Wilt the spinach in a covered pan with a splash of water. Drain, squeeze out as much liquid as possible, then chop and mix with ricotta and nutmeg.",
+            "Wilt the spinach in a covered pan with a splash of water. Drain, squeeze out as much liquid as possible, then chop and mix with ricotta and ground nutmeg.",
             "Spread a little tomato sauce in a small baking dish. Layer the lasagne sheets, spinach filling and sauce, repeating until used and finishing with sauce.",
             "Top with torn mozzarella and grated Parmesan. Bake for 35-40 minutes until bubbling and golden, then rest for 10 minutes before slicing.",
         ]
         default: return []
         }
-        return instructions.map { Step(text: $0) }
+        return (instructions + ["Serve immediately."]).map { Step(text: $0) }
     }
 
 }

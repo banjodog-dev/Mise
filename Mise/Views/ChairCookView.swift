@@ -9,6 +9,7 @@ struct ChairCookView: View {
     @EnvironmentObject private var timers: CookTimerManager
     @AppStorage("chairCookSwapped") private var swapped = false
     @State private var checked: Set<String> = []
+    @State private var showAllIngredients = false
     @State private var presentationID = UUID()
 
     private var step: Step? {
@@ -42,6 +43,7 @@ struct ChairCookView: View {
             timers.activeCookViews.insert(presentationID)
             UIApplication.shared.isIdleTimerDisabled = true
         }
+        .onChange(of: page) { _, _ in showAllIngredients = false }
         .onDisappear {
             timers.activeCookViews.remove(presentationID)
             UIApplication.shared.isIdleTimerDisabled = !timers.activeCookViews.isEmpty
@@ -81,8 +83,8 @@ struct ChairCookView: View {
                         }
                     }
                     RunningTimersView(timers: timers)
-                    Text("Ingredients · \(recipe.servings) servings").font(.headline)
-                    IngredientChecklist(recipe: recipe, checked: $checked)
+                    StepIngredientPanel(recipe: recipe, page: page, checked: $checked,
+                                        showAll: $showAllIngredients)
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
