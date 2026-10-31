@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct ChairCookView: View {
+    @EnvironmentObject private var libraryVM: RecipeLibraryViewModel
     let recipe: Recipe
     @Binding var page: Int
     let onClose: () -> Void
@@ -39,6 +40,7 @@ struct ChairCookView: View {
         }
         .background(MiseTheme.background)
         .onAppear {
+            libraryVM.markOpened(id: recipe.id)
             page = min(max(page, 0), recipe.steps.count)
             timers.activeCookViews.insert(presentationID)
             UIApplication.shared.isIdleTimerDisabled = true

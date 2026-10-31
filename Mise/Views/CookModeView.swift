@@ -13,6 +13,7 @@ import UserNotifications
 
 struct CookModeView: View {
 
+    @EnvironmentObject private var libraryVM: RecipeLibraryViewModel
     let recipe: Recipe
 
     @Environment(\.dismiss) private var dismiss
@@ -54,6 +55,7 @@ struct CookModeView: View {
         .background(MiseTheme.background.ignoresSafeArea())
         .miseStyle()
         .onAppear {
+            libraryVM.markOpened(id: recipe.id)
             timers.activeCookViews.insert(presentationID)
             UIApplication.shared.isIdleTimerDisabled = true
         }

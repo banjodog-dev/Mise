@@ -103,6 +103,7 @@ struct RecipeDetailView: View {
             }
 
         }
+        .onAppear { libraryVM.markOpened(id: vm.recipe.id) }
         .onGeometryChange(for: CGFloat.self) { geometry in
             geometry.size.height
         } action: { height in

@@ -3,7 +3,7 @@ import Combine
 import CloudKit
 
 enum LibrarySort: String, CaseIterable, Identifiable {
-    case newestFirst, oldestFirst, titleAZ, titleZA, highestRated
+    case lastOpened, newestFirst, oldestFirst, titleAZ, titleZA, highestRated
     case caloriesDesc, caloriesAsc, proteinDesc, proteinAsc
     case carbsDesc, carbsAsc, fatDesc, fatAsc
 
@@ -11,6 +11,7 @@ enum LibrarySort: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
+        case .lastOpened:   return "Last opened"
         case .newestFirst:  return "Newest first"
         case .oldestFirst:  return "Oldest first"
         case .titleAZ:      return "Title A–Z"
@@ -27,7 +28,7 @@ enum LibrarySort: String, CaseIterable, Identifiable {
         }
     }
 
-    static let sortMenuCases: [LibrarySort]  = [.newestFirst, .oldestFirst, .titleAZ, .titleZA, .highestRated]
+    static let sortMenuCases: [LibrarySort]  = [.newestFirst, .lastOpened, .oldestFirst, .titleAZ, .titleZA, .highestRated]
     static let macroMenuCases: [LibrarySort] = [.caloriesDesc, .caloriesAsc, .proteinDesc, .proteinAsc,
                                                 .carbsDesc, .carbsAsc, .fatDesc, .fatAsc]
 }
@@ -105,6 +106,8 @@ final class RecipeLibraryViewModel: ObservableObject {
         }
 
         switch sort {
+        case .lastOpened:
+            result.sort(by: openedBefore)
         case .newestFirst:
             result.sort { $0.createdAt > $1.createdAt }
         case .oldestFirst:
@@ -134,6 +137,81 @@ final class RecipeLibraryViewModel: ObservableObject {
         }
 
         return result
+    }
+
+    private func openedBefore(_ a: Recipe, _ b: Recipe) -> Bool {
+        if a.lastOpened != b.lastOpened {
+            return (a.lastOpened ?? .distantPast) > (b.lastOpened ?? .distantPast)
+        }
+        return a.createdAt > b.createdAt
+    }
+
+    private struct OpenKey: Hashable {
+        let library: String
+        let recipe: String
+    }
+    private var openTasks: [OpenKey: Task<Void, Never>] = [:]
+    private var lastOpenWrites: [OpenKey: Date] = [:]
+
+    func markOpened(id: String) {
+        guard let index = recipes.firstIndex(where: { $0.id == id }) else { return }
+        recipes[index].lastOpened = .now
+        #if DEBUG
+        if Self.isDemoLibrary { return }
+        #endif
+        let library = displayedLibraryKey ?? cloudKit.activeLibraryKey
+        LocalCache.save(recipes: recipes, for: library)
+        let recipe = recipes[index]
+        guard library == cloudKit.activeLibraryKey, canSyncOpened(recipe) else { return }
+        scheduleOpened(id: id, library: library)
+    }
+
+    private func scheduleOpened(id: String, library: String) {
+        let key = OpenKey(library: library, recipe: id)
+        guard openTasks[key] == nil else { return }
+        let elapsed = Date.now.timeIntervalSince(lastOpenWrites[key] ?? .distantPast)
+        let delay = max(1, 60 - elapsed)
+        openTasks[key] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self else { return }
+            guard !Task.isCancelled, self.cloudKit.activeLibraryKey == library,
+                  self.displayedLibraryKey == library,
+                  let latest = self.recipes.first(where: { $0.id == id }),
+                  self.canSyncOpened(latest) else {
+                self.openTasks[key] = nil
+                return
+            }
+            self.lastOpenWrites[key] = .now
+            // Timestamp-only save: no reload, image upload, or user-facing error.
+            _ = try? await self.cloudKit.save(latest, lastOpenedOnly: true)
+            self.openTasks[key] = nil
+            if self.cloudKit.activeLibraryKey == library,
+               let current = self.recipes.first(where: { $0.id == id }),
+               current.lastOpened != latest.lastOpened {
+                self.scheduleOpened(id: id, library: library)
+            }
+        }
+    }
+
+    private func canSyncOpened(_ recipe: Recipe) -> Bool {
+        guard cloudKit.isShared else { return true }
+        // Shared participants may only write records they created.
+        guard recipe.creatorUserRecordName != nil else { return false }
+        return recipe.wasAddedBy(localUserRecordName: cloudKit.localUserRecordName)
+    }
+
+    private func preservingOpened(_ incoming: [Recipe], local: [Recipe]) -> [Recipe] {
+        let dates = Dictionary(local.compactMap { recipe -> (String, Date)? in
+            guard let date = recipe.lastOpened else { return nil }
+            return (recipe.id, date)
+        }, uniquingKeysWith: { max($0, $1) })
+        return incoming.map { recipe in
+            var updated = recipe
+            if let date = dates[recipe.id], date > (recipe.lastOpened ?? .distantPast) {
+                updated.lastOpened = date
+            }
+            return updated
+        }
     }
 
     // Nil keys always sink to the end so that "lowest calories" doesn't put
@@ -273,7 +351,10 @@ final class RecipeLibraryViewModel: ObservableObject {
                 reloadRequested = true
                 return
             }
+            let localRecipes = LocalCache.loadLibrarySnapshot(for: libraryKey).recipes
             apply(changes, to: &snapshot)
+            snapshot.recipes = preservingOpened(snapshot.recipes, local: localRecipes)
+            snapshot.recipes = preservingOpened(snapshot.recipes, local: recipes)
             await LocalCache.saveLibrary(
                 recipes: snapshot.recipes,
                 categories: snapshot.categories,
@@ -282,7 +363,8 @@ final class RecipeLibraryViewModel: ObservableObject {
                 for: libraryKey
             )
             guard !Task.isCancelled, cloudKit.activeLibraryKey == libraryKey else { return }
-            recipes = snapshot.recipes
+            recipes = preservingOpened(snapshot.recipes, local: recipes)
+            LocalCache.save(recipes: recipes, for: libraryKey)
             categories = snapshot.categories
             displayedLibraryKey = libraryKey
             retryCount = 0
@@ -475,9 +557,12 @@ final class RecipeLibraryViewModel: ObservableObject {
             return
         }
         #endif
+        var recipe = recipe
+        recipe = preservingOpened([recipe], local: recipes)[0]
         let previousImageURL = recipes.first(where: { $0.id == recipe.id })?.imageAssetURL
         do {
-            let saved = try await cloudKit.save(recipe)
+            var saved = try await cloudKit.save(recipe)
+            saved = preservingOpened([saved], local: recipes)[0]
             if let idx = recipes.firstIndex(where: { $0.id == saved.id }) {
                 recipes[idx] = saved
             } else {
@@ -613,7 +698,9 @@ private extension RecipeLibraryViewModel {
                 imageURL: index.isMultiple(of: 4) ? nil :
                     "https://picsum.photos/seed/mise\(index + 1)/400/300",
                 rating: index.isMultiple(of: 3) ? nil : 3 + index % 3,
-                createdAt: now.addingTimeInterval(-Double(index) * 3600)
+                createdAt: now.addingTimeInterval(-Double(index) * 3600),
+                lastOpened: [2, 6, 9].contains(index)
+                    ? now.addingTimeInterval(-Double(index) * 600) : nil
             )
         }
     }

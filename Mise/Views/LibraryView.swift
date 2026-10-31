@@ -26,6 +26,7 @@ struct LibraryView: View {
     @State private var showSearch = false
     @State private var isRefreshing = false
     @State private var pullOffset: CGFloat = 0
+    @AppStorage("librarySort") private var storedSort: LibrarySort = .newestFirst
     @AppStorage("libraryLayout") private var layout: LibraryLayout = .grid
 
     var body: some View {
@@ -33,6 +34,8 @@ struct LibraryView: View {
             GeometryReader { geometry in
                 adaptiveContent(in: geometry)
             }
+            .onAppear { libraryVM.sort = storedSort }
+            .onChange(of: libraryVM.sort) { _, value in storedSort = value }
             .ignoresSafeArea(edges: usesPanes ? .top : [])
             .toolbar(.visible, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)

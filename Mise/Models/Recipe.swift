@@ -80,6 +80,7 @@ struct Recipe: Identifiable, Hashable {
     var imageNeedsRepair = false
     var rating: Int?               // 1...5; nil = unrated
     var createdAt: Date
+    var lastOpened: Date? = nil
     var cloudKitRecordID: CKRecord.ID?
 
     /// CKRecord's system-managed `creatorUserRecordID.recordName` — who
@@ -108,7 +109,8 @@ struct Recipe: Identifiable, Hashable {
         macrosPerServing: MacroSummary? = nil,
         imageURL: String? = nil,
         rating: Int? = nil,
-        createdAt: Date = .now
+        createdAt: Date = .now,
+        lastOpened: Date? = nil
     ) {
         self.id = id
         self.title = title
@@ -123,6 +125,7 @@ struct Recipe: Identifiable, Hashable {
         self.imageURL = imageURL
         self.rating = rating
         self.createdAt = createdAt
+        self.lastOpened = lastOpened
     }
 
     // MARK: - CKRecord serialisation
@@ -150,6 +153,7 @@ struct Recipe: Identifiable, Hashable {
         self.categoryID = record["categoryID"] as? String
         self.tags = (record["tags"] as? [String]) ?? []
         self.imageURL = record["imageURL"] as? String
+        self.lastOpened = record["lastOpened"] as? Date
         self.rating = record["rating"] as? Int
 
         // CKAsset image
@@ -183,6 +187,7 @@ struct Recipe: Identifiable, Hashable {
         record["title"] = title as CKRecordValue
         record["servings"] = servings as CKRecordValue
         record["createdAt"] = createdAt as CKRecordValue
+        record["lastOpened"] = lastOpened as? CKRecordValue
 
         record["description"] = description as? CKRecordValue
         record["sourceURL"] = sourceURL as? CKRecordValue
@@ -245,6 +250,7 @@ struct Recipe: Identifiable, Hashable {
         lhs.imageNeedsRepair == rhs.imageNeedsRepair &&
         lhs.rating == rhs.rating &&
         lhs.createdAt == rhs.createdAt &&
+        lhs.lastOpened == rhs.lastOpened &&
         lhs.cloudKitRecordID == rhs.cloudKitRecordID &&
         lhs.creatorUserRecordName == rhs.creatorUserRecordName &&
         lhs.imageRemoved == rhs.imageRemoved
@@ -263,7 +269,7 @@ extension Recipe: Codable {
     enum CodingKeys: String, CodingKey {
         case id, title, description, sourceURL, categoryID, tags, servings
         case ingredients, steps, macrosPerServing, imageURL, imageAssetURL, imageRevision, imageNeedsRepair
-        case rating, createdAt, creatorUserRecordName
+        case rating, createdAt, lastOpened, creatorUserRecordName
         case cloudKitRecordName, cloudKitZoneName, cloudKitZoneOwnerName
     }
 
@@ -291,6 +297,7 @@ extension Recipe: Codable {
         self.imageNeedsRepair = try c.decodeIfPresent(Bool.self, forKey: .imageNeedsRepair) ?? false
         self.rating = try c.decodeIfPresent(Int.self, forKey: .rating)
         self.createdAt = try c.decode(Date.self, forKey: .createdAt)
+        self.lastOpened = try c.decodeIfPresent(Date.self, forKey: .lastOpened)
         self.creatorUserRecordName = try c.decodeIfPresent(String.self, forKey: .creatorUserRecordName)
         if let name = try c.decodeIfPresent(String.self, forKey: .cloudKitRecordName),
            let zone = try c.decodeIfPresent(String.self, forKey: .cloudKitZoneName),
@@ -321,6 +328,7 @@ extension Recipe: Codable {
         try c.encode(imageNeedsRepair, forKey: .imageNeedsRepair)
         try c.encodeIfPresent(rating, forKey: .rating)
         try c.encode(createdAt, forKey: .createdAt)
+        try c.encodeIfPresent(lastOpened, forKey: .lastOpened)
         try c.encodeIfPresent(creatorUserRecordName, forKey: .creatorUserRecordName)
         if let recordID = cloudKitRecordID {
             try c.encode(recordID.recordName, forKey: .cloudKitRecordName)
