@@ -41,10 +41,8 @@ struct ContentView: View {
                 .toolbar(chairTabVisibility, for: .tabBar)
                 .tabItem { Label("Settings", systemImage: "gear") }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if cookTimers.activeCookViews.isEmpty {
-                RunningTimersView(timers: cookTimers)
-            }
+        .overlay(alignment: .bottom) {
+            floatingTimers
         }
         .task {
             #if DEBUG
@@ -73,5 +71,23 @@ struct ContentView: View {
             .allowsHitTesting(false)
         }
         #endif
+    }
+
+    private var floatingTimers: some View {
+        GeometryReader { geometry in
+            if cookTimers.activeCookViews.isEmpty, !cookTimers.running.isEmpty {
+                RunningTimersView(timers: cookTimers, compact: true)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, timerBottomPadding(in: geometry))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            }
+        }
+    }
+
+    private func timerBottomPadding(in geometry: GeometryProxy) -> CGFloat {
+        let isLandscape = geometry.size.width > geometry.size.height
+        let tabsHidden = chairTabVisibility == .hidden
+        let clearance: CGFloat = isLandscape || tabsHidden ? 16 : 64
+        return geometry.safeAreaInsets.bottom + clearance
     }
 }
