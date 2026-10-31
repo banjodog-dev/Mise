@@ -38,6 +38,7 @@ struct RecipeDetailView: View {
     @State private var scaledServings: Int
     @State private var isFetchingImage = false
     @State private var fetchImageError: String? = nil
+    @State private var visibleHeight: CGFloat = 0
     private let libraryControls: AnyView?
     private let isPane: Bool
     private let importService = ImportService()
@@ -113,6 +114,11 @@ struct RecipeDetailView: View {
             }
 
         }
+        .onGeometryChange(for: CGFloat.self) { geometry in
+            geometry.size.height
+        } action: { height in
+            visibleHeight = height
+        }
         .toolbar(.visible, for: .navigationBar)
         .navigationBarBackButtonHidden(isPane)
         .navigationBarTitleDisplayMode(.inline)
@@ -161,6 +167,14 @@ struct RecipeDetailView: View {
 
     // MARK: - Hero image
 
+    private var imageHeroHeight: CGFloat {
+        min(300, max(120, visibleHeight * 0.4))
+    }
+
+    private var placeholderHeroHeight: CGFloat {
+        min(220, max(100, visibleHeight * 0.35))
+    }
+
     @ViewBuilder
     private var heroImage: some View {
         if let url = imageURL {
@@ -170,7 +184,7 @@ struct RecipeDetailView: View {
                                    targetSize: max(geometry.size.width, 300), iconSize: 48)
             }
                 .frame(maxWidth: .infinity)
-                .frame(height: 300)
+                .frame(height: imageHeroHeight)
                 .clipped()
             // Reel thumbnails carry a baked-in play button; tapping the photo
             // opens the source video (or page) the recipe was imported from.
@@ -182,7 +196,7 @@ struct RecipeDetailView: View {
         } else {
             MiseTheme.surface
                 .frame(maxWidth: .infinity)
-                .frame(height: 220)
+                .frame(height: placeholderHeroHeight)
                 .overlay { placeholderContent }
         }
     }
