@@ -56,14 +56,18 @@ final class FoldModel: ObservableObject {
     private func axis(for frame: CGRect) -> FoldAxis? {
         // A usable division must leave space on both sides and span >= 80% of
         // the other dimension. This rejects small/edge-only reserved regions.
-        let bounds = windowBounds
-        if frame.height > frame.width * 1.2,
-           frame.height >= bounds.height * 0.8,
+        let bounds: CGRect = windowBounds
+        let verticalAspectThreshold: CGFloat = frame.width * 1.2
+        let horizontalAspectThreshold: CGFloat = frame.height * 1.2
+        let minimumHeight: CGFloat = bounds.height * 0.8
+        let minimumWidth: CGFloat = bounds.width * 0.8
+        if frame.height > verticalAspectThreshold,
+           frame.height >= minimumHeight,
            frame.minX > bounds.minX, frame.maxX < bounds.maxX {
             return .vertical
         }
-        if frame.width > frame.height * 1.2,
-           frame.width >= bounds.width * 0.8,
+        if frame.width > horizontalAspectThreshold,
+           frame.width >= minimumWidth,
            frame.minY > bounds.minY, frame.maxY < bounds.maxY {
             return .horizontal
         }
@@ -108,10 +112,16 @@ final class FoldModel: ObservableObject {
         // when hinge data is unavailable and bounds == .zero (no geometry sample).
         // UIHingeInteraction delivers an initial state; assume onHingeChange does
         // too, but keep the geometry fallback before callbacks or without a hinge.
+        let hingeIsUnavailable: Bool = hingeStatus == nil || hingeStatus == .unknown
+        let hasNoGeometry: Bool = geometry.bounds == .zero
+        let isPartlyOpen: Bool = hingeStatus == .partiallyOpen
+        let currentAxis: FoldAxis? = foldAxis
+        let isChair: Bool = currentAxis == .horizontal && isPartlyOpen
+
         if hingeStatus == .closed { next = .closed }
-        else if (hingeStatus == nil || hingeStatus == .unknown) && geometry.bounds == .zero { next = .unknown }
-        else if foldAxis == .vertical { next = .book }
-        else if foldAxis == .horizontal && hingeStatus == .partiallyOpen { next = .chair }
+        else if hingeIsUnavailable && hasNoGeometry { next = .unknown }
+        else if currentAxis == .vertical { next = .book }
+        else if isChair { next = .chair }
         else { next = .flat }
 
         // Require 180 ms of stable classification, not stable angle: frequent
@@ -174,35 +184,62 @@ private struct FoldObservationModifier: ViewModifier {
 
     @available(iOS 27.1, *)
     private func geometry(in proxy: GeometryProxy) -> FoldModel.Geometry {
-        let bounds = proxy.frame(in: .global)
-        let frames = proxy.reservedRegions(kind: .division, options: [], layoutDirectionBehavior: .mirrors)
-            .map { region in
-                // The query defaults to mirrored local coordinates in RTL.
-                // Undo that mirroring before translating into global space.
-                let local = region.frame
-                let x = layoutDirection == .rightToLeft ? proxy.size.width - local.maxX : local.minX
-                return CGRect(x: x + bounds.minX, y: local.minY + bounds.minY,
-                              width: local.width, height: local.height)
-            }
-            .filter { frame in
-                // Keep zero-thickness fold lines, but exclude off-window regions.
-                frame.minX.isFinite && frame.minY.isFinite &&
-                frame.width.isFinite && frame.height.isFinite &&
-                frame.width >= 0 && frame.height >= 0 &&
-                frame.maxX >= bounds.minX && frame.minX <= bounds.maxX &&
-                frame.maxY >= bounds.minY && frame.minY <= bounds.maxY
-            }
-            .map { frame in
-                let x = max(bounds.minX, frame.minX)
-                let y = max(bounds.minY, frame.minY)
-                return CGRect(x: x, y: y, width: min(bounds.maxX, frame.maxX) - x,
-                              height: min(bounds.maxY, frame.maxY) - y)
-            }
-            .sorted { lhs, rhs in
-                if lhs.minX != rhs.minX { return lhs.minX < rhs.minX }
-                return lhs.minY < rhs.minY
-            }
+        let bounds: CGRect = proxy.frame(in: .global)
+        let localWidth: CGFloat = proxy.size.width
+        let rightToLeft: Bool = layoutDirection == .rightToLeft
+        let regions = proxy.reservedRegions(kind: .division, options: [], layoutDirectionBehavior: .mirrors)
+        var frames: [CGRect] = []
+        for region in regions {
+            let frame: CGRect = globalFrame(
+                from: region.frame, bounds: bounds,
+                localWidth: localWidth, rightToLeft: rightToLeft
+            )
+            guard isUsable(frame, in: bounds) else { continue }
+            frames.append(clippedFrame(frame, to: bounds))
+        }
+        frames.sort(by: comesBefore)
         return FoldModel.Geometry(bounds: bounds, divisions: frames)
+    }
+
+    private func globalFrame(
+        from local: CGRect, bounds: CGRect, localWidth: CGFloat, rightToLeft: Bool
+    ) -> CGRect {
+        // The query defaults to mirrored local coordinates in RTL.
+        // Undo that mirroring before translating into global space.
+        let localX: CGFloat
+        if rightToLeft {
+            localX = localWidth - local.maxX
+        } else {
+            localX = local.minX
+        }
+        let globalX: CGFloat = localX + bounds.minX
+        let globalY: CGFloat = local.minY + bounds.minY
+        return CGRect(x: globalX, y: globalY, width: local.width, height: local.height)
+    }
+
+    private func isUsable(_ frame: CGRect, in bounds: CGRect) -> Bool {
+        // Keep zero-thickness fold lines, but exclude off-window regions.
+        guard frame.minX.isFinite, frame.minY.isFinite else { return false }
+        guard frame.width.isFinite, frame.height.isFinite else { return false }
+        guard frame.width >= 0, frame.height >= 0 else { return false }
+        guard frame.maxX >= bounds.minX, frame.minX <= bounds.maxX else { return false }
+        guard frame.maxY >= bounds.minY, frame.minY <= bounds.maxY else { return false }
+        return true
+    }
+
+    private func clippedFrame(_ frame: CGRect, to bounds: CGRect) -> CGRect {
+        let x: CGFloat = max(bounds.minX, frame.minX)
+        let y: CGFloat = max(bounds.minY, frame.minY)
+        let maxX: CGFloat = min(bounds.maxX, frame.maxX)
+        let maxY: CGFloat = min(bounds.maxY, frame.maxY)
+        let width: CGFloat = maxX - x
+        let height: CGFloat = maxY - y
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    private func comesBefore(_ lhs: CGRect, _ rhs: CGRect) -> Bool {
+        if lhs.minX != rhs.minX { return lhs.minX < rhs.minX }
+        return lhs.minY < rhs.minY
     }
 }
 
