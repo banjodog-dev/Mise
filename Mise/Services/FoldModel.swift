@@ -1,5 +1,8 @@
 import SwiftUI
 import Combine
+#if DEBUG
+import os
+#endif
 
 /// One instance per root window, shared with its descendants via environmentObject.
 /// All rectangles use SwiftUI's global coordinate space (physical left/right).
@@ -52,6 +55,16 @@ final class FoldModel: ObservableObject {
     @Published private var isRightToLeft = false
     private var pendingPosture: Posture?
     private var transition: Task<Void, Never>?
+    private var transitionGeneration: UInt64 = 0
+
+    #if DEBUG
+    private static let logger = Logger(subsystem: "com.banjodog.mise", category: "fold")
+
+    private func log(_ event: String, result: Posture) {
+        let inputs = "model=\(ObjectIdentifier(self)) hinge=\(hingeStatus?.rawValue ?? "none") angle=\(angle?.degrees.description ?? "none") bounds=\(geometry.bounds) divisions=\(geometry.divisions) axis=\(foldAxis?.rawValue ?? "none") posture=\(posture.rawValue) result=\(result.rawValue)"
+        Self.logger.debug("\(event, privacy: .public) \(inputs, privacy: .public)")
+    }
+    #endif
 
     private func axis(for frame: CGRect) -> FoldAxis? {
         // A usable division must leave space on both sides and span >= 80% of
@@ -78,6 +91,9 @@ final class FoldModel: ObservableObject {
         if isRightToLeft != rightToLeft { isRightToLeft = rightToLeft }
         guard geometry != value else { return }
         geometry = value
+        #if DEBUG
+        log("geometry change", result: desiredPosture())
+        #endif
         classify()
     }
 
@@ -96,11 +112,15 @@ final class FoldModel: ObservableObject {
         if hingeStatus != status { hingeStatus = status }
         let newAngle = hinge.flatMap { $0.angle.degrees.isFinite ? $0.angle : nil }
         if angle != newAngle { angle = newAngle }
+        #if DEBUG
+        log("hinge callback", result: desiredPosture())
+        #endif
         classify()
     }
 
-    private func classify() {
-        let next: Posture
+    private func desiredPosture() -> Posture {
+        // Closed is authoritative regardless of geometry or debounce state.
+        if hingeStatus == .closed { return .closed }
         // SDK: fullyOpen means "as far as the device allows"; angle is not
         // guaranteed to reach 180°. We assume 0° closed / ~180° flat for display
         // only, pending hardware verification. Status is authoritative.
@@ -118,37 +138,60 @@ final class FoldModel: ObservableObject {
         let currentAxis: FoldAxis? = foldAxis
         let isChair: Bool = currentAxis == .horizontal && isPartlyOpen
 
-        if hingeStatus == .closed { next = .closed }
-        else if hingeIsUnavailable && hasNoGeometry { next = .unknown }
-        else if currentAxis == .vertical { next = .book }
-        else if isChair { next = .chair }
-        else { next = .flat }
+        if hingeIsUnavailable && hasNoGeometry { return .unknown }
+        if currentAxis == .vertical { return .book }
+        if isChair { return .chair }
+        return .flat
+    }
 
+    private func cancelTransition() {
+        transitionGeneration &+= 1
+        transition?.cancel()
+        transition = nil
+        pendingPosture = nil
+    }
+
+    private func commit(_ next: Posture) {
+        #if DEBUG
+        log("posture commit", result: next)
+        #endif
+        posture = next
+    }
+
+    private func classify() {
+        let next = desiredPosture()
         // Require 180 ms of stable classification, not stable angle: frequent
         // angle updates must not postpone a transition indefinitely. Closing
         // is immediate. This also debounces region/rotation boundary changes.
+        if next == .closed {
+            cancelTransition()
+            if posture != .closed { commit(.closed) }
+            return
+        }
         guard next != posture else {
-            transition?.cancel()
-            transition = nil
-            pendingPosture = nil
+            cancelTransition()
             return
         }
         guard next != pendingPosture else { return }
-        transition?.cancel()
+        cancelTransition()
         pendingPosture = next
-        if next == .closed {
-            posture = next
-            pendingPosture = nil
-            transition = nil
-            return
-        }
+        let generation = transitionGeneration
         transition = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(180)) }
             catch { return }
-            guard let self else { return }
-            self.posture = next
-            self.pendingPosture = nil
-            self.transition = nil
+            guard !Task.isCancelled, let self,
+                  self.transitionGeneration == generation else { return }
+            // Never publish a captured classification. Hinge and geometry may
+            // have changed since this task was scheduled. Only this generation
+            // may clear the pending transition or commit a result.
+            let current = self.desiredPosture()
+            guard current == self.pendingPosture else {
+                self.cancelTransition()
+                self.classify()
+                return
+            }
+            self.cancelTransition()
+            if current != self.posture { self.commit(current) }
         }
     }
 }
