@@ -7,6 +7,7 @@ struct MiseApp: App {
 
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
+    @StateObject private var cookTimers = CookTimerManager()
     @StateObject private var cloudKit: CloudKitService
     @StateObject private var libraryVM: RecipeLibraryViewModel
     @StateObject private var categoryVM: CategoryViewModel
@@ -34,6 +35,7 @@ struct MiseApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .environmentObject(cookTimers)
                 .environmentObject(cloudKit)
                 .environmentObject(libraryVM)
                 .environmentObject(categoryVM)

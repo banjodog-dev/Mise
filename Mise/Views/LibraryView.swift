@@ -13,6 +13,7 @@ struct LibraryView: View {
 
     @EnvironmentObject private var foldModel: FoldModel
     @Environment(\.layoutDirection) private var layoutDirection
+    @State private var chairPages: [String: Int] = [:]
     @State private var selectedRecipeID: String?
     @State private var navigationPath: [String] = []
     @State private var usesPanes = false
@@ -90,21 +91,18 @@ struct LibraryView: View {
     private enum PaneLayout: Equatable {
         case push
         case columns(CGFloat, CGFloat, CGFloat)
-        case rows(CGFloat, CGFloat, CGFloat)
+        case chair
 
         var isSplit: Bool { self != .push }
     }
 
     private func paneLayout(in geometry: GeometryProxy) -> PaneLayout {
         guard #available(iOS 27.1, *), foldModel.posture != .closed else { return .push }
+        if foldModel.posture == .chair { return .chair }
         let bounds = geometry.frame(in: .global)
         if let fold = foldModel.foldFrame, fold.intersects(bounds) {
             let local = fold.offsetBy(dx: -bounds.minX, dy: -bounds.minY)
-            if foldModel.foldAxis == .horizontal {
-                let top = max(0, local.minY)
-                let bottom = max(0, geometry.size.height - local.maxY)
-                if top > 0, bottom > 0 { return .rows(top, local.height, bottom) }
-            } else if geometry.size.width >= 700 {
+            if foldModel.foldAxis == .vertical, geometry.size.width >= 700 {
                 let left = max(0, local.minX)
                 let right = max(0, geometry.size.width - local.maxX)
                 if left > 0, right > 0 { return .columns(left, local.width, right) }
@@ -117,7 +115,7 @@ struct LibraryView: View {
 
     private func adaptiveContent(in geometry: GeometryProxy) -> some View {
         let arrangement = paneLayout(in: geometry)
-        return paneContent(arrangement)
+        return cookingOrPaneContent(arrangement)
             .background(MiseTheme.background)
             .onChange(of: arrangement.isSplit, initial: true) { _, split in
                 // Capture a pushed recipe before removing the path. Mark the
@@ -129,31 +127,55 @@ struct LibraryView: View {
             }
     }
 
+    private var chairRecipe: Recipe? {
+        guard #available(iOS 27.1, *), foldModel.posture == .chair,
+              let id = selectedRecipeID else { return nil }
+        return libraryVM.recipes.first { $0.id == id }
+    }
+
+    @ViewBuilder
+    private func cookingOrPaneContent(_ arrangement: PaneLayout) -> some View {
+        if let recipe = chairRecipe {
+            ChairCookView(recipe: recipe, page: chairPage(for: recipe.id)) {
+                selectedRecipeID = nil
+            }
+            .id(recipe.id)
+        } else {
+            paneContent(arrangement)
+        }
+    }
+
+    private func chairPage(for id: String) -> Binding<Int> {
+        Binding(get: { chairPages[id, default: 0] }, set: { chairPages[id] = $0 })
+    }
+
     @ViewBuilder
     private func paneContent(_ arrangement: PaneLayout) -> some View {
         switch arrangement {
-        case .push:
+        case .push, .chair:
             libraryPane
         case let .columns(left, gap, right):
-            HStack(spacing: 0) {
-                if layoutDirection == .rightToLeft {
-                    detailPane.environment(\.layoutDirection, layoutDirection).frame(width: left).clipped()
-                    Color.clear.frame(width: gap)
-                    libraryPane.environment(\.layoutDirection, layoutDirection).frame(width: right).clipped()
-                } else {
-                    libraryPane.environment(\.layoutDirection, layoutDirection).frame(width: left).clipped()
-                    Color.clear.frame(width: gap)
-                    detailPane.environment(\.layoutDirection, layoutDirection).frame(width: right).clipped()
-                }
-            }
-            .environment(\.layoutDirection, .leftToRight)
-        case let .rows(top, gap, bottom):
-            VStack(spacing: 0) {
-                libraryPane.frame(height: top).clipped()
-                Color.clear.frame(height: gap)
-                detailPane.frame(height: bottom).clipped()
+            if selectedRecipeID == nil {
+                libraryPane
+            } else {
+                columnPanes(left: left, gap: gap, right: right)
             }
         }
+    }
+
+    private func columnPanes(left: CGFloat, gap: CGFloat, right: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            if layoutDirection == .rightToLeft {
+                detailPane.environment(\.layoutDirection, layoutDirection).frame(width: left).clipped()
+                Color.clear.frame(width: gap)
+                libraryPane.environment(\.layoutDirection, layoutDirection).frame(width: right).clipped()
+            } else {
+                libraryPane.environment(\.layoutDirection, layoutDirection).frame(width: left).clipped()
+                Color.clear.frame(width: gap)
+                detailPane.environment(\.layoutDirection, layoutDirection).frame(width: right).clipped()
+            }
+        }
+        .environment(\.layoutDirection, .leftToRight)
     }
 
     private var libraryPane: some View {
@@ -193,15 +215,9 @@ struct LibraryView: View {
         if let id = selectedRecipeID,
            let recipe = libraryVM.recipes.first(where: { $0.id == id }) {
             RecipeDetailView(recipe: recipe, isPane: true, libraryControls: AnyView(headerButtons),
-                             onExpand: { navigationPath.append(id) })
+                             onExpand: { navigationPath.append(id) },
+                             onClose: { selectedRecipeID = nil })
                 .id(id)
-        } else {
-            VStack(spacing: 12) {
-                Image(systemName: "fork.knife").font(.largeTitle)
-                Text("Select a recipe").font(.title3)
-            }
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 

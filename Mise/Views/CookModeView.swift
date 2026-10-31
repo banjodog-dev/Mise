@@ -16,7 +16,8 @@ struct CookModeView: View {
     let recipe: Recipe
 
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var timers = CookTimerManager()
+    @EnvironmentObject private var timers: CookTimerManager
+    @State private var presentationID = UUID()
     @State private var page = 0                  // 0 = mise en place, 1...n = steps
     @State private var checked: Set<String> = [] // ticked ingredient ids
     @State private var showIngredients = false
@@ -26,14 +27,16 @@ struct CookModeView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+            RunningTimersView(timers: timers)
             TabView(selection: $page) {
                 MiseEnPlacePage(recipe: recipe, checked: $checked) {
-                    withAnimation { page = 1 }
+                    withAnimation { page = min(1, stepCount) }
                 }
                 .tag(0)
 
                 ForEach(Array(recipe.steps.enumerated()), id: \.element.id) { index, step in
                     StepPage(
+                        recipeID: recipe.id,
                         step: step,
                         number: index + 1,
                         isLast: index == stepCount - 1,
@@ -49,10 +52,13 @@ struct CookModeView: View {
         }
         .background(MiseTheme.background.ignoresSafeArea())
         .miseStyle()
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        .onAppear {
+            timers.activeCookViews.insert(presentationID)
+            UIApplication.shared.isIdleTimerDisabled = true
+        }
         .onDisappear {
-            UIApplication.shared.isIdleTimerDisabled = false
-            timers.teardown()
+            timers.activeCookViews.remove(presentationID)
+            UIApplication.shared.isIdleTimerDisabled = !timers.activeCookViews.isEmpty
         }
         .sheet(isPresented: $showIngredients) {
             IngredientSheet(recipe: recipe, checked: $checked)
@@ -160,7 +166,7 @@ private struct MiseEnPlacePage: View {
 
 // MARK: - Ingredient checklist (shared by the mise-en-place page and the sheet)
 
-private struct IngredientChecklist: View {
+struct IngredientChecklist: View {
     let recipe: Recipe
     @Binding var checked: Set<String>
 
@@ -260,6 +266,7 @@ private struct IngredientSheet: View {
 // MARK: - Step page
 
 private struct StepPage: View {
+    let recipeID: String
     let step: Step
     let number: Int
     let isLast: Bool
@@ -290,7 +297,7 @@ private struct StepPage: View {
                     if !detected.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(detected) { timer in
-                                TimerChip(detected: timer, stepNumber: number, timers: timers)
+                                TimerChip(recipeID: recipeID, detected: timer, stepNumber: number, timers: timers)
                             }
                         }
                     }
@@ -332,12 +339,14 @@ private struct StepPage: View {
 
 // MARK: - Timer chip
 
-private struct TimerChip: View {
+struct TimerChip: View {
+    let recipeID: String
+    var large = false
     let detected: DetectedTimer
     let stepNumber: Int
     @ObservedObject var timers: CookTimerManager
 
-    private var key: String { "\(stepNumber)-\(detected.id)" }
+    private var key: String { "\(recipeID):\(stepNumber):\(detected.id)" }
 
     var body: some View {
         if let running = timers.timer(for: key) {
@@ -366,7 +375,7 @@ private struct TimerChip: View {
             }
             .foregroundStyle(filled ? .white : MiseTheme.accent)
             .padding(.horizontal, 14)
-            .padding(.vertical, 9)
+            .frame(minHeight: large ? 56 : 36)
             .background(filled ? MiseTheme.accent : MiseTheme.accent.opacity(0.12))
             .clipShape(Capsule())
         }
@@ -382,7 +391,7 @@ private struct TimerChip: View {
 
 // MARK: - Timer detection
 
-private struct DetectedTimer: Identifiable {
+struct DetectedTimer: Identifiable {
     let id: Int
     let label: String
     let seconds: Int
@@ -391,7 +400,7 @@ private struct DetectedTimer: Identifiable {
 /// Scans step text for durations like "20 minutes", "8-10 mins", "1 hour",
 /// "30 sec". For a range the lower bound is used (check early, don't overcook).
 /// Returns one entry per distinct duration, in reading order.
-private func detectTimers(in text: String) -> [DetectedTimer] {
+func detectTimers(in text: String) -> [DetectedTimer] {
     let pattern = #"(\d+(?:\.\d+)?)\s*(?:(?:-|–|—|to)\s*\d+(?:\.\d+)?\s*)?(hours?|hrs?|minutes?|mins?|seconds?|secs?)"#
     guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
         return []
@@ -422,86 +431,3 @@ private func cookFormatNumber(_ value: Double) -> String {
     value.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(value))" : String(value)
 }
 
-// MARK: - Timer manager
-
-private final class CookTimerManager: ObservableObject {
-
-    struct Running {
-        let id: String
-        let label: String
-        let endDate: Date
-        let notificationID: String
-        var remaining: Int { max(0, Int(endDate.timeIntervalSinceNow.rounded(.up))) }
-        var isDone: Bool { endDate.timeIntervalSinceNow <= 0 }
-    }
-
-    @Published private(set) var running: [String: Running] = [:]
-
-    private var ticker: Timer?
-    private var announced: Set<String> = []
-
-    func timer(for id: String) -> Running? { running[id] }
-
-    func start(id: String, label: String, seconds: Int, stepNumber: Int) {
-        let notificationID = "cook-timer-\(UUID().uuidString)"
-        running[id] = Running(
-            id: id,
-            label: label,
-            endDate: Date().addingTimeInterval(TimeInterval(seconds)),
-            notificationID: notificationID
-        )
-        announced.remove(id)
-        scheduleNotification(id: notificationID, label: label, stepNumber: stepNumber, after: seconds)
-        ensureTicker()
-    }
-
-    func cancel(id: String) {
-        if let timer = running[id] {
-            UNUserNotificationCenter.current()
-                .removePendingNotificationRequests(withIdentifiers: [timer.notificationID])
-        }
-        running[id] = nil
-        announced.remove(id)
-        if running.isEmpty { stopTicker() }
-    }
-
-    /// Stops the in-app ticker. Scheduled notifications are deliberately left in
-    /// place so a timer the user started still alerts after they leave Cook Mode.
-    func teardown() { stopTicker() }
-
-    private func ensureTicker() {
-        guard ticker == nil else { return }
-        ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            self?.tick()
-        }
-    }
-
-    private func stopTicker() {
-        ticker?.invalidate()
-        ticker = nil
-    }
-
-    private func tick() {
-        for (key, timer) in running where timer.isDone && !announced.contains(key) {
-            announced.insert(key)
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-        }
-        objectWillChange.send()
-        if running.values.allSatisfy(\.isDone) { stopTicker() }
-    }
-
-    private func scheduleNotification(id: String, label: String, stepNumber: Int, after seconds: Int) {
-        let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-            guard granted else { return }
-            let content = UNMutableNotificationContent()
-            content.title = "Timer done"
-            content.body = "\(label) — Step \(stepNumber)"
-            content.sound = .default
-            let trigger = UNTimeIntervalNotificationTrigger(
-                timeInterval: TimeInterval(seconds), repeats: false
-            )
-            center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
-        }
-    }
-}

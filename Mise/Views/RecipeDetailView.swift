@@ -36,18 +36,21 @@ struct RecipeDetailView: View {
     @State private var shareItems: [Any] = []
     @State private var addedToList = false
     @State private var addedToPlan = false
-    @State private var showCookMode = false
+    @EnvironmentObject private var cookTimers: CookTimerManager
     @State private var scaledServings: Int
     @State private var isFetchingImage = false
     @State private var fetchImageError: String? = nil
     @State private var visibleHeight: CGFloat = 0
     private let libraryControls: AnyView?
     private let onExpand: (() -> Void)?
+    private let onClose: (() -> Void)?
     private let isPane: Bool
     private let importService = ImportService()
     @Environment(\.dismiss) private var dismiss
 
-    init(recipe: Recipe, isPane: Bool = false, libraryControls: AnyView? = nil, onExpand: (() -> Void)? = nil) {
+    init(recipe: Recipe, isPane: Bool = false, libraryControls: AnyView? = nil, onExpand: (() -> Void)? = nil,
+         onClose: (() -> Void)? = nil) {
+        self.onClose = onClose
         self.onExpand = onExpand
         self.libraryControls = libraryControls
         self.isPane = isPane
@@ -117,6 +120,9 @@ struct RecipeDetailView: View {
                 }
                 Button("Share", systemImage: "square.and.arrow.up", action: presentShare)
                 Button("Edit", systemImage: "square.and.pencil") { showEdit = true }
+                if let onClose {
+                    Button("Close Recipe", systemImage: "xmark", action: onClose)
+                }
             }
         }
         .miseStyle()
@@ -128,9 +134,6 @@ struct RecipeDetailView: View {
         }
         .sheet(isPresented: $showShare) {
             ShareActivityView(items: shareItems)
-        }
-        .fullScreenCover(isPresented: $showCookMode) {
-            CookModeView(recipe: cookingRecipe)
         }
         .onChange(of: vm.recipe.servings) { _, newValue in
             // Editing the recipe's own serving count rebases the scaler.
@@ -189,15 +192,17 @@ struct RecipeDetailView: View {
     }
 
     private var recipeOverview: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            heroImage(imageHeight: 140, placeholderHeight: 140)
-            titleBlock.padding(.horizontal, 20)
-        }
-        .padding(.bottom, 12)
-        .fixedSize(horizontal: false, vertical: true)
+        Text(vm.recipe.title)
+            .font(.system(.title3, design: .serif, weight: .bold))
+            .foregroundStyle(MiseTheme.textPrimary)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
     }
 
     private func splitContent(_ columns: DetailColumns) -> some View {
+        // Keep split content inside the safe area; only the stacked hero extends above it.
         VStack(spacing: 0) {
             if !columns.isFold {
                 recipeOverview
@@ -477,7 +482,7 @@ struct RecipeDetailView: View {
 
     private var cookButton: some View {
         Button {
-            showCookMode = true
+            cookTimers.presentedRecipe = cookingRecipe
         } label: {
             Label("Start Cooking", systemImage: "flame.fill")
                 .font(.headline)
