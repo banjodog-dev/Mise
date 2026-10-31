@@ -43,11 +43,14 @@ struct RecipeDetailView: View {
     @State private var visibleHeight: CGFloat = 0
     private let libraryControls: AnyView?
     private let onExpand: (() -> Void)?
+    private let onClose: (() -> Void)?
     private let isPane: Bool
     private let importService = ImportService()
     @Environment(\.dismiss) private var dismiss
 
-    init(recipe: Recipe, isPane: Bool = false, libraryControls: AnyView? = nil, onExpand: (() -> Void)? = nil) {
+    init(recipe: Recipe, isPane: Bool = false, libraryControls: AnyView? = nil, onExpand: (() -> Void)? = nil,
+         onClose: (() -> Void)? = nil) {
+        self.onClose = onClose
         self.onExpand = onExpand
         self.libraryControls = libraryControls
         self.isPane = isPane
@@ -117,6 +120,9 @@ struct RecipeDetailView: View {
                 }
                 Button("Share", systemImage: "square.and.arrow.up", action: presentShare)
                 Button("Edit", systemImage: "square.and.pencil") { showEdit = true }
+                if let onClose {
+                    Button("Close Recipe", systemImage: "xmark", action: onClose)
+                }
             }
         }
         .miseStyle()
