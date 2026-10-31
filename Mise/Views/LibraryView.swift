@@ -239,6 +239,12 @@ struct LibraryView: View {
               let recipe = libraryVM.filteredRecipes.first else { return }
         didPreselect = true
         selectedRecipeID = recipe.id
+        let arguments = ProcessInfo.processInfo.arguments
+        if let index = arguments.firstIndex(of: "-MiseCookPage"),
+           index + 1 < arguments.count,
+           let page = Int(arguments[index + 1]) {
+            chairPages[recipe.id] = page
+        }
         #endif
     }
 
