@@ -2,6 +2,8 @@ import SwiftUI
 
 struct ContentView: View {
 
+    @StateObject private var foldModel = FoldModel()
+
     init() {
         // Clean up tab bar appearance — white, no blur
         let appearance = UITabBarAppearance()
@@ -32,5 +34,17 @@ struct ContentView: View {
         .tabBarMinimizeBehavior(.onScrollDown)
         .tint(MiseTheme.accent)
         .miseStyle()
+        .observeFold(using: foldModel)
+        .environmentObject(foldModel)
+        #if DEBUG
+        .overlay(alignment: .bottomLeading) {
+            GeometryReader { geometry in
+                FoldDebugOverlay(model: foldModel)
+                    .padding(.bottom, 70 + geometry.safeAreaInsets.bottom)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            }
+            .allowsHitTesting(false)
+        }
+        #endif
     }
 }
