@@ -21,36 +21,49 @@ struct LibraryView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                if libraryVM.isLoading && libraryVM.recipes.isEmpty {
-                    ProgressView()
-                        .tint(MiseTheme.accent)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 80)
-                } else if libraryVM.filteredRecipes.isEmpty {
-                    emptyState
-                } else if layout == .grid {
-                    recipeGrid
-                } else {
-                    recipeListView
+            GeometryReader { geometry in
+                ScrollView {
+                    if libraryVM.isLoading && libraryVM.recipes.isEmpty {
+                        ProgressView()
+                            .tint(MiseTheme.accent)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 80)
+                    } else if libraryVM.filteredRecipes.isEmpty {
+                        emptyState
+                    } else if layout == .grid {
+                        recipeGrid(metrics: gridMetrics(in: geometry))
+                    } else {
+                        recipeListView
+                    }
+                }
+                .background(MiseTheme.background)
+                .refreshable { await refresh() }
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    -(geometry.contentOffset.y + geometry.contentInsets.top)
+                } action: { _, newValue in
+                    pullOffset = max(0, newValue)
+                }
+                // `.safeAreaBar` (iOS 26) hosts the custom header AND applies the
+                // system scroll-edge effect to it, so the title stays legible as
+                // recipes scroll under. Never replace this with a manual gradient
+                // or background fill — the opaque layer kills the button glass.
+                .safeAreaBar(edge: .top) {
+                    customHeader
+                        .overlay(alignment: .bottom) { refreshIndicator }
                 }
             }
-            .background(MiseTheme.background)
-            .refreshable { await refresh() }
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                -(geometry.contentOffset.y + geometry.contentInsets.top)
-            } action: { _, newValue in
-                pullOffset = max(0, newValue)
+            .toolbar(.visible, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
+            .miseAdaptiveToolbar()
+            .task(id: thumbnailScale) {
+                for recipe in libraryVM.recipes.prefix(12) {
+                    RecipeImageLoader.shared.prefetch(cacheID: recipe.id, url: recipe.imageAssetURL,
+                        fallbackURL: recipe.imageURL.flatMap(URL.init), pixelSize: 200 * thumbnailScale)
+                }
             }
-            // `.safeAreaBar` (iOS 26) hosts the custom header AND applies the
-            // system scroll-edge effect to it, so the title stays legible as
-            // recipes scroll under. Never replace this with a manual gradient
-            // or background fill — the opaque layer kills the button glass.
-            .safeAreaBar(edge: .top) {
-                customHeader
-                    .overlay(alignment: .bottom) { refreshIndicator }
+            .miseToolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) { headerButtons }
             }
-            .toolbar(.hidden, for: .navigationBar)
             .animation(.easeInOut(duration: 0.25), value: isRefreshing)
             .navigationDestination(for: Recipe.self) { RecipeDetailView(recipe: $0) }
             .miseStyle()
@@ -88,7 +101,6 @@ struct LibraryView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                headerButtons
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
@@ -136,11 +148,9 @@ struct LibraryView: View {
         .padding(.bottom, 12)
     }
 
-    /// Three icon buttons under a single shared glass capsule. The glass is
-    /// neutral — only the icons themselves get the orange via
-    /// `.foregroundStyle(.orange)`, so the material is never tinted.
+    /// Individual native toolbar controls; the system supplies adaptive glass.
     private var headerButtons: some View {
-        HStack(spacing: 0) {
+        Group {
             Button {
                 showSearch = true
             } label: {
@@ -158,7 +168,6 @@ struct LibraryView: View {
             }
             .buttonStyle(.plain)
         }
-        .glassEffect(.clear.interactive(), in: .capsule)
     }
 
     private func headerIcon(_ name: String) -> some View {
@@ -227,6 +236,7 @@ struct LibraryView: View {
                 NavigationLink(value: recipe) {
                     HStack(spacing: 12) {
                         RecipeImage(
+                            cacheID: recipe.id,
                             url: recipe.imageAssetURL ?? recipe.imageURL.flatMap(URL.init),
                             fallbackURL: recipe.imageURL.flatMap(URL.init),
                             revision: recipe.imageRevision,
@@ -320,26 +330,52 @@ struct LibraryView: View {
 
     // MARK: - Grid
 
-    private var recipePairs: [(Recipe, Recipe?)] {
-        let recipes = libraryVM.filteredRecipes
-        return stride(from: 0, to: recipes.count, by: 2).map { i -> (Recipe, Recipe?) in
-            (recipes[i], i + 1 < recipes.count ? recipes[i + 1] : nil)
+    private func gridMetrics(in geometry: GeometryProxy) -> LibraryGridMetrics {
+        // Geometry is already inside the system's safe content area.
+        let width = max(1, geometry.size.width - 32)
+        var divisions: [CGRect] = []
+        if #available(iOS 27.1, *) {
+            divisions = geometry.reservedRegions(kind: .division).map { $0.frame }
         }
+        let bounds = CGRect(origin: .zero, size: geometry.size)
+        let fold = divisions.first { $0.height > $0.width && $0.intersects(bounds) }
+            .map { $0.offsetBy(dx: -16, dy: 0) }
+        return LibraryGridMetrics(width: width, division: fold)
     }
 
-    private var recipeGrid: some View {
-        LazyVStack(spacing: 12) {
-            ForEach(Array(recipePairs.enumerated()), id: \.offset) { i, pair in
-                HStack(alignment: .top, spacing: 12) {
-                    gridCard(pair.0)
-                    if let second = pair.1 {
-                        gridCard(second)
-                    } else {
-                        Color.clear.frame(maxWidth: .infinity)
+    @Environment(\.displayScale) private var thumbnailScale
+
+    private func recipeGrid(metrics: LibraryGridMetrics) -> some View {
+        let recipes = libraryVM.filteredRecipes
+        let count = metrics.columns.count
+        return LazyVStack(spacing: 12) {
+            ForEach(0..<((recipes.count + count - 1) / count), id: \.self) { row in
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(metrics.columns.indices, id: \.self) { column in
+                        let index = row * count + column
+                        let slot = metrics.columns[column]
+                        if index < recipes.count {
+                            gridCard(recipes[index])
+                                .frame(width: slot.width)
+                        } else {
+                            Color.clear.frame(width: slot.width)
+                        }
+                        if column < count - 1 {
+                            Color.clear.frame(width: slot.gapAfter)
+                        }
+                    }
+                }
+                .onAppear {
+                    let start = min((row + 1) * count, recipes.count)
+                    let end = min(start + count * 2, recipes.count)
+                    for recipe in recipes[start..<end] {
+                        RecipeImageLoader.shared.prefetch(cacheID: recipe.id, url: recipe.imageAssetURL,
+                            fallbackURL: recipe.imageURL.flatMap(URL.init), pixelSize: 200 * thumbnailScale)
                     }
                 }
             }
         }
+        .frame(width: metrics.width)
         .padding(.horizontal, 16)
         .padding(.bottom, 32)
     }
@@ -354,7 +390,6 @@ struct LibraryView: View {
             .contentShape(RoundedRectangle(cornerRadius: MiseTheme.cardRadius))
         }
         .buttonStyle(.plain)
-        .frame(maxWidth: .infinity)
         .contextMenu { recipeContextMenu(for: recipe) }
     }
 
@@ -450,6 +485,44 @@ struct LibraryView: View {
     }
 }
 
+// Pure layout math: each segment gets the same column count at a vertical fold.
+private struct LibraryGridMetrics {
+    struct Column {
+        let width: CGFloat
+        var gapAfter: CGFloat = 12
+    }
+
+    let width: CGFloat
+    let columns: [Column]
+
+    init(width: CGFloat, division: CGRect?) {
+        self.width = max(1, width)
+        func count(for span: CGFloat, minimum: Int) -> Int {
+            var result = max(minimum, Int(((span + 12) / 202).rounded()))
+            while result > minimum && (span - CGFloat(result - 1) * 12) / CGFloat(result) < 140 {
+                result -= 1
+            }
+            return result
+        }
+        func segment(_ span: CGFloat, count: Int) -> [Column] {
+            Array(repeating: Column(width: max(1, (span - CGFloat(count - 1) * 12) / CGFloat(count))), count: count)
+        }
+        if let division {
+            let halfGap = max(12, division.width) / 2
+            let left = division.midX - halfGap
+            let right = self.width - division.midX - halfGap
+            if left > 0, right > 0 {
+                let perSide = min(count(for: left, minimum: 1), count(for: right, minimum: 1))
+                var first = segment(left, count: perSide)
+                first[first.count - 1].gapAfter = halfGap * 2
+                columns = first + segment(right, count: perSide)
+                return
+            }
+        }
+        columns = segment(self.width, count: count(for: self.width, minimum: 2))
+    }
+}
+
 // MARK: - Pan sizzle (pull-to-refresh easter egg)
 
 /// A frying pan rattling on the heat with sizzle sparks popping off it.
@@ -540,7 +613,9 @@ struct RecipeGridCard: View {
     /// Continuous-corner radius for the whole card. The thumbnail's top
     /// corners and the info block's bottom corners share this value so they
     /// stay concentric — the cue for an iOS-26 "single object" card.
-    private let cardRadius: CGFloat = 20
+    private var cardShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: MiseTheme.cardRadius)
+    }
 
     private var imageURL: URL? {
         recipe.imageAssetURL ?? recipe.imageURL.flatMap(URL.init)
@@ -554,14 +629,14 @@ struct RecipeGridCard: View {
         .background(MiseTheme.background)
         // Concentric corners with the thumbnail/info block — same radius on
         // both ends of the card.
-        .clipShape(RoundedRectangle(cornerRadius: cardRadius, style: .continuous))
+        .clipShape(cardShape)
         // Separation from a soft shadow instead of the old orange perimeter
         // stroke — orange is now an accent (stars only).
         .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
     }
 
     private var thumbnail: some View {
-        RecipeImage(url: imageURL, fallbackURL: recipe.imageURL.flatMap(URL.init),
+        RecipeImage(cacheID: recipe.id, url: imageURL, fallbackURL: recipe.imageURL.flatMap(URL.init),
                     revision: recipe.imageRevision, targetSize: 200, iconSize: 26)
             .frame(maxWidth: .infinity)
             .frame(height: 150)
@@ -641,7 +716,7 @@ struct RecipeRowView: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            RecipeImage(url: imageURL, fallbackURL: recipe.imageURL.flatMap(URL.init),
+            RecipeImage(cacheID: recipe.id, url: imageURL, fallbackURL: recipe.imageURL.flatMap(URL.init),
                         revision: recipe.imageRevision, targetSize: 72, iconSize: 18)
                 .frame(width: 72, height: 72)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))

@@ -26,7 +26,14 @@ struct CategoriesView: View {
                 }
             }
             .background(MiseTheme.background)
-            .navigationBarHidden(true)
+            .toolbar(.visible, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
+            .miseAdaptiveToolbar()
+            .miseToolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Add category", systemImage: "plus") { showAddSheet = true }
+                }
+            }
             .miseStyle()
             .sheet(isPresented: $showAddSheet) {
                 CategoryEditSheet(category: nil) { cat in
@@ -57,14 +64,7 @@ struct CategoriesView: View {
                     .foregroundStyle(MiseTheme.textSecondary)
             }
             Spacer()
-            Button { showAddSheet = true } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: 38, height: 38)
-                    .background(MiseTheme.accent)
-                    .clipShape(Circle())
-            }
+
         }
         .padding(.horizontal, 20)
         .padding(.top, 16)
@@ -175,22 +175,6 @@ struct CategoryRecipesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                // Header
-                HStack {
-                    Button { dismiss() } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(MiseTheme.textPrimary)
-                            .frame(width: 38, height: 38)
-                            .background(MiseTheme.surface)
-                            .clipShape(Circle())
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
-                .padding(.bottom, 8)
-
                 HStack(spacing: 12) {
                     Text(category.icon)
                         .font(.system(size: 32))
@@ -233,7 +217,9 @@ struct CategoryRecipesView: View {
             }
         }
         .background(MiseTheme.background)
-        .navigationBarHidden(true)
+        .toolbar(.visible, for: .navigationBar)
+        .navigationBarTitleDisplayMode(.inline)
+        .miseAdaptiveToolbar()
         .navigationDestination(for: Recipe.self) { RecipeDetailView(recipe: $0) }
         .miseStyle()
     }

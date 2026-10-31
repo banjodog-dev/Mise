@@ -60,6 +60,12 @@ final class RecipeLibraryViewModel: ObservableObject {
 
     init(cloudKit: CloudKitService) {
         self.cloudKit = cloudKit
+        #if DEBUG
+        if Self.isDemoLibrary {
+            populateDemoLibrary()
+            return
+        }
+        #endif
         // Hydrate the last-viewed library before any network work begins. Once
         // CloudKit setup resolves the full current identity, performLoad swaps to
         // that library's own cache before requesting its delta.
@@ -67,6 +73,7 @@ final class RecipeLibraryViewModel: ObservableObject {
         self.recipes = snapshot.recipes
         self.categories = snapshot.categories
         self.displayedLibraryKey = LocalCache.lastLibrary
+
     }
 
     // MARK: - Computed
@@ -193,6 +200,9 @@ final class RecipeLibraryViewModel: ObservableObject {
     private var retryCount = 0
 
     func load() async {
+        #if DEBUG
+        if Self.isDemoLibrary { return }
+        #endif
         let libraryKey = cloudKit.activeLibraryKey
         if let loadTask, inFlightLibraryKey == libraryKey {
             await loadTask.value
@@ -281,10 +291,10 @@ final class RecipeLibraryViewModel: ObservableObject {
                 object: nil,
                 userInfo: ["libraryKey": libraryKey]
             )
-            NotificationCenter.default.post(name: .recipeImagesShouldRetry, object: nil)
             // Fire-and-forget so the spinner clears as soon as the fetch lands;
             // the migration mutates `recipes` on the MainActor as it saves.
             Task { await migrateTablespoonUnitsIfNeeded(libraryKey: libraryKey) }
+            scheduleAssetRepair(libraryKey: libraryKey)
             scheduleImageBackfillIfNeeded(libraryKey: libraryKey)
         } catch {
             guard !Task.isCancelled else { return }
@@ -370,12 +380,47 @@ final class RecipeLibraryViewModel: ObservableObject {
     /// Older imports may contain only a signed social thumbnail URL after the
     /// original best-effort local download failed. Repair these records in the
     /// background so refresh completion never waits on scraping or image upload.
+    private var assetRepairTask: Task<Void, Never>?
+    private var attemptedAssetRepairs: Set<CKRecord.ID> = []
+
+    private func scheduleAssetRepair(libraryKey: String) {
+        guard assetRepairTask == nil else { return }
+        let candidates = recipes
+        assetRepairTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.assetRepairTask = nil }
+            let ids = await Task.detached(priority: .utility) {
+                candidates.compactMap { recipe -> CKRecord.ID? in
+                    if recipe.imageNeedsRepair { return recipe.cloudKitRecordID }
+                    guard let url = recipe.imageAssetURL,
+                          !LocalImageStore.isManaged(url) || !FileManager.default.fileExists(atPath: url.path)
+                    else { return nil }
+                    return recipe.cloudKitRecordID
+                }
+            }.value.filter { !self.attemptedAssetRepairs.contains($0) }
+            let batch = Array(ids.prefix(12))
+            self.attemptedAssetRepairs.formUnion(batch)
+            let repaired = await self.cloudKit.repairImageRecords(batch)
+            guard self.cloudKit.activeLibraryKey == libraryKey else { return }
+            for recipe in repaired {
+                if let index = self.recipes.firstIndex(where: { $0.id == recipe.id }),
+                   candidates.first(where: { $0.id == recipe.id }) == self.recipes[index] {
+                    self.recipes[index] = recipe
+                }
+            }
+            if !repaired.isEmpty {
+                LocalCache.save(recipes: self.recipes, for: libraryKey)
+                NotificationCenter.default.post(name: .recipeImagesShouldRetry, object: nil)
+            }
+        }
+    }
+
     private func scheduleImageBackfillIfNeeded(libraryKey: String) {
         guard imageBackfillTask == nil else { return }
         let candidates = recipes.filter { recipe in
             let assetMissing: Bool
-            if let assetURL = recipe.imageAssetURL, assetURL.isFileURL {
-                assetMissing = !FileManager.default.fileExists(atPath: assetURL.path)
+            if recipe.imageAssetURL != nil {
+                assetMissing = false // Existing CKAssets use targeted record repair.
             } else {
                 assetMissing = recipe.imageAssetURL == nil
             }
@@ -394,6 +439,7 @@ final class RecipeLibraryViewModel: ObservableObject {
             guard let self else { return }
             defer { self.imageBackfillTask = nil }
             let service = ImportService()
+            var didRepair = false
             for recipe in candidates {
                 guard !Task.isCancelled, self.cloudKit.activeLibraryKey == libraryKey else { return }
                 var localURL: URL?
@@ -410,14 +456,25 @@ final class RecipeLibraryViewModel: ObservableObject {
                 repaired.imageAssetURL = localURL
                 repaired.imageRevision = nil
                 await self.save(repaired)
+                didRepair = true
             }
-            NotificationCenter.default.post(name: .recipeImagesShouldRetry, object: nil)
+            if didRepair { NotificationCenter.default.post(name: .recipeImagesShouldRetry, object: nil) }
         }
     }
 
     // MARK: - CRUD
 
     func save(_ recipe: Recipe) async {
+        #if DEBUG
+        if Self.isDemoLibrary {
+            if let index = recipes.firstIndex(where: { $0.id == recipe.id }) {
+                recipes[index] = recipe
+            } else {
+                recipes.insert(recipe, at: 0)
+            }
+            return
+        }
+        #endif
         let previousImageURL = recipes.first(where: { $0.id == recipe.id })?.imageAssetURL
         do {
             let saved = try await cloudKit.save(recipe)
@@ -436,6 +493,12 @@ final class RecipeLibraryViewModel: ObservableObject {
     }
 
     func delete(_ recipe: Recipe) async {
+        #if DEBUG
+        if Self.isDemoLibrary {
+            recipes.removeAll { $0.id == recipe.id }
+            return
+        }
+        #endif
         do {
             try await cloudKit.delete(recipe)
             recipes.removeAll { $0.id == recipe.id }
@@ -511,3 +574,46 @@ final class RecipeLibraryViewModel: ObservableObject {
         await load()
     }
 }
+
+#if DEBUG
+// MARK: - In-memory simulator demo (-MiseDemoLibrary); never persisted
+private extension RecipeLibraryViewModel {
+    static var isDemoLibrary: Bool {
+        ProcessInfo.processInfo.arguments.contains("-MiseDemoLibrary")
+    }
+
+    func populateDemoLibrary() {
+        categories = [
+            Category(id: "demo-breakfast", name: "Breakfast", color: "#FFD93D", icon: "🍳"),
+            Category(id: "demo-dinner", name: "Dinner", color: "#4D96FF", icon: "🍝"),
+        ]
+        let titles = [
+            "Avocado Toast", "Blueberry Pancakes", "Overnight Oats",
+            "Shakshuka", "Lemon Ricotta French Toast with Summer Berries",
+            "Mushroom Risotto", "Roast Chicken", "Crispy Tofu Bowls",
+            "Tomato & Basil Pasta", "Salmon with Greens", "Chickpea Curry",
+            "Butternut Squash Soup", "Fish Tacos", "Spinach Lasagne",
+        ]
+        let now = Date.now
+        recipes = titles.enumerated().map { index, title in
+            Recipe(
+                id: "demo-recipe-\(index + 1)",
+                title: title,
+                categoryID: index < 5 ? "demo-breakfast" : "demo-dinner",
+                tags: index.isMultiple(of: 2) ? ["quick"] : [],
+                servings: [1, 2, 4, 6][index % 4],
+                macrosPerServing: index.isMultiple(of: 3) ? nil : MacroSummary(
+                    calories: Double(280 + index * 25),
+                    protein: Double(10 + index * 2),
+                    carbs: Double(30 + index * 3),
+                    fat: Double(8 + index)
+                ),
+                imageURL: index.isMultiple(of: 4) ? nil :
+                    "https://picsum.photos/seed/mise\(index + 1)/400/300",
+                rating: index.isMultiple(of: 3) ? nil : 3 + index % 3,
+                createdAt: now.addingTimeInterval(-Double(index) * 3600)
+            )
+        }
+    }
+}
+#endif

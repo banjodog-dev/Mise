@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ContentView: View {
+
     init() {
         // Clean up tab bar appearance — white, no blur
         let appearance = UITabBarAppearance()
@@ -27,6 +28,7 @@ struct ContentView: View {
             SettingsView()
                 .tabItem { Label("Settings", systemImage: "gear") }
         }
+        .miseAdaptiveToolbar()
         .tabBarMinimizeBehavior(.onScrollDown)
         .tint(MiseTheme.accent)
         .miseStyle()

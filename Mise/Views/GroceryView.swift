@@ -20,7 +20,12 @@ struct GroceryView: View {
             }
             .background(MiseTheme.background)
             .safeAreaBar(edge: .top) { customHeader }
-            .toolbar(.hidden, for: .navigationBar)
+            .toolbar(.visible, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
+            .miseAdaptiveToolbar()
+            .miseToolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) { headerButtons }
+            }
             .overlay(alignment: .bottom) { categorizingOverlay }
             .animation(.spring(duration: 0.3), value: groceryVM.isCategorizing)
             .miseStyle()
@@ -66,17 +71,14 @@ struct GroceryView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            headerButtons
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
     }
 
-    /// Two icon buttons (add, menu) under a single shared glass capsule. Glass
-    /// body is never tinted; only the icons take the orange via
-    /// `.foregroundStyle(.orange)`.
+    /// Individual add/menu controls for the adaptive system toolbar.
     private var headerButtons: some View {
-        HStack(spacing: 0) {
+        Group {
             Button {
                 showAddItem = true
             } label: {
@@ -118,7 +120,6 @@ struct GroceryView: View {
             }
             .buttonStyle(.plain)
         }
-        .glassEffect(.clear.interactive(), in: .capsule)
     }
 
     private func headerIcon(_ name: String) -> some View {

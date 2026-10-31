@@ -130,8 +130,9 @@ enum LocalCache {
             && FileManager.default.fileExists(atPath: categoryURL.path)
             && FileManager.default.fileExists(atPath: mealsURL.path)
 
+        let recipes: [Recipe] = decodeOrEmpty(recipeURL)
         return LibrarySnapshot(
-            recipes: decodeOrEmpty(recipeURL),
+            recipes: recipes,
             categories: decodeOrEmpty(categoryURL),
             mealPlan: decodeOrEmpty(mealsURL),
             // A token is usable only with the complete snapshot it advances.

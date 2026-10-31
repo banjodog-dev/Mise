@@ -105,8 +105,11 @@ extension CloudKitService {
                 switch record.recordType {
                 case Recipe.recordType:
                     guard var recipe = Recipe(record: record) else { return }
-                    if let stable = Self.persistFetchedImage(for: record, recipeID: recipe.id) {
-                        recipe.imageAssetURL = stable
+                    recipe.imageAssetURL = Self.persistFetchedImage(for: record, recipeID: recipe.id)
+                    recipe.imageNeedsRepair = record["imageAsset"] is CKAsset && recipe.imageAssetURL == nil
+                    recipe.imageRevision = recipe.imageAssetURL.flatMap { try? String(contentsOf: $0.appendingPathExtension("revision"), encoding: .utf8) }
+                    if recipe.imageAssetURL == nil {
+                        recipe.imageAssetURL = (record["imageAsset"] as? CKAsset)?.fileURL
                     }
                     recipes.append(recipe)
                 case Category.recordType:

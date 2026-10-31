@@ -3,6 +3,16 @@ import CloudKit
 import Combine
 import UIKit
 import CryptoKit
+import os
+
+// Image diagnostics deliberately omit signed URLs and recipe contents.
+nonisolated enum ImageDiagnostics {
+    static func log(_ message: String) {
+        #if DEBUG
+        Logger(subsystem: "com.banjodog.mise", category: "images").debug("\(message, privacy: .public)")
+        #endif
+    }
+}
 
 // MARK: - Local image storage
 //
@@ -351,9 +361,9 @@ final class CloudKitService: ObservableObject {
             guard var recipe = Recipe(record: record) else { continue }
             // Repoint the image at a stable local copy so it survives the OS
             // purging Library/Caches (where CKAsset.fileURL lives) between launches.
-            if let stable = persistFetchedImage(for: record, recipeID: recipe.id) {
-                recipe.imageAssetURL = stable
-            }
+            recipe.imageAssetURL = persistFetchedImage(for: record, recipeID: recipe.id)
+            recipe.imageNeedsRepair = record["imageAsset"] is CKAsset && recipe.imageAssetURL == nil
+            recipe.imageRevision = recipe.imageAssetURL.flatMap { try? String(contentsOf: $0.appendingPathExtension("revision"), encoding: .utf8) }
             recipes.append(recipe)
         }
         recipes.sort { $0.createdAt > $1.createdAt }
@@ -372,21 +382,21 @@ final class CloudKitService: ObservableObject {
     /// persisting that volatile path in the recipe cache leaves a dead file URL
     /// that wins over the remote fallback and shows a permanent placeholder.
     /// Copying once, on fetch, makes photos survive launches with no network
-    /// round-trip. A sidecar record revision avoids rewriting unchanged assets
+    /// round-trip. A sidecar content hash avoids rewriting unchanged assets
     /// while still detecting same-sized replacements.
-    nonisolated static func persistFetchedImage(for record: CKRecord, recipeID: String) -> URL? {
-        guard let asset = record["imageAsset"] as? CKAsset, let src = asset.fileURL else { return nil }
+    nonisolated static func persistFetchedImage(for record: CKRecord, recipeID: String, sourceURL: URL? = nil) -> URL? {
+        guard let src = sourceURL ?? (record["imageAsset"] as? CKAsset)?.fileURL else { return nil }
         let fm = FileManager.default
         let dest = LocalImageStore.fetchedImageURL(
             recipeID: recipeID,
             zoneID: record.recordID.zoneID
         )
         let revisionURL = dest.appendingPathExtension("revision")
-        let revision = record.recordChangeTag
-            ?? record.modificationDate.map { String($0.timeIntervalSince1970) }
-            ?? "unknown"
+        guard let bytes = try? Data(contentsOf: src, options: .mappedIfSafe) else { return nil }
+        let revision = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
         if fm.fileExists(atPath: dest.path),
            (try? String(contentsOf: revisionURL, encoding: .utf8)) == revision {
+            ImageDiagnostics.log("CKAsset stable copy hit")
             return dest
         }
         do {
@@ -399,13 +409,33 @@ final class CloudKitService: ObservableObject {
                 try fm.moveItem(at: replacement, to: dest)
             }
             try revision.write(to: revisionURL, atomically: true, encoding: .utf8)
+            ImageDiagnostics.log("CKAsset persisted in Application Support")
             return dest
         } catch {
-            // Copy failed (e.g. the volatile asset was already purged): fall back
-            // to the volatile URL; RecipeImage's remote fallback covers the rest.
-            if fm.fileExists(atPath: dest.path) { return dest }
-            return src
+            ImageDiagnostics.log("CKAsset persistence failed: \(error.localizedDescription)")
+            // Never hand a temporary URL (or an older revision's bytes) to the
+            // JSON cache. A targeted record repair retries persistence later.
+            return nil
         }
+    }
+
+    /// At most one record per request; failures keep the existing delta token.
+    func repairImageRecords(_ ids: [CKRecord.ID]) async -> [Recipe] {
+        let database = activeDB
+        var repaired: [Recipe] = []
+        for id in ids.prefix(12) {
+            guard !Task.isCancelled else { break }
+            do {
+                let record = try await database.record(for: id)
+                let decoded = await Task.detached(priority: .utility) {
+                    Self.makeRecipes(from: [record])
+                }.value
+                repaired.append(contentsOf: decoded.filter { $0.imageAssetURL != nil })
+            } catch {
+                ImageDiagnostics.log("Targeted asset repair failed: \(error.localizedDescription)")
+            }
+        }
+        return repaired
     }
 
     // MARK: - Save recipe
@@ -460,18 +490,43 @@ final class CloudKitService: ObservableObject {
             }
             let saved = try result.get()
             print("[CK] Save succeeded: \(saved.recordID)")
-            if let tmp = tempFileToCleanup { try? FileManager.default.removeItem(at: tmp) }
+            defer {
+                if let tmp = tempFileToCleanup { try? FileManager.default.removeItem(at: tmp) }
+            }
             var updated = recipe
             updated.cloudKitRecordID = saved.recordID
-            updated.imageRevision = saved.recordChangeTag
+            updated.imageRevision = recipe.imageRevision
             updated.imageRemoved = false
+            updated.imageNeedsRepair = recipe.imageNeedsRepair && !recipe.imageRemoved
             // Prefer the stable LocalImageStore URL if we just uploaded a managed
             // local file — CKAsset.fileURL on the returned record may point into
             // Library/Caches which iOS can purge between sessions.
             if let local = imageFileURL, LocalImageStore.isManaged(local) {
                 updated.imageAssetURL = local
-            } else if let asset = saved["imageAsset"] as? CKAsset {
-                updated.imageAssetURL = asset.fileURL
+                updated.imageNeedsRepair = false
+                updated.imageRevision = await Task.detached(priority: .utility) {
+                    guard let data = try? Data(contentsOf: local, options: .mappedIfSafe) else { return nil as String? }
+                    return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+                }.value
+                ImageDiagnostics.log("Save retained managed original")
+            } else if imageFileURL != nil || saved["imageAsset"] is CKAsset {
+                let sourceURL = imageFileURL
+                let recipeID = recipe.id
+                guard let stable = await Task.detached(priority: .utility, operation: {
+                    Self.persistFetchedImage(for: saved, recipeID: recipeID, sourceURL: sourceURL)
+                }).value else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                updated.imageAssetURL = stable
+                updated.imageNeedsRepair = false
+                updated.imageRevision = await Task.detached(priority: .utility) {
+                    try? String(contentsOf: stable.appendingPathExtension("revision"), encoding: .utf8)
+                }.value
+            }
+            // A save response may omit unchanged fields. Preserve the existing
+            // managed source, but never persist a CloudKit/upload temporary URL.
+            if let url = updated.imageAssetURL, !LocalImageStore.isManaged(url) {
+                updated.imageAssetURL = nil
             }
             return updated
         } catch {
@@ -484,7 +539,12 @@ final class CloudKitService: ObservableObject {
     private func downloadImageToTemp(url: URL) async -> URL? {
         do {
             let (data, response) = try await URLSession.shared.data(from: url)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  data.count <= 25 * 1024 * 1024, UIImage(data: data) != nil else {
+                ImageDiagnostics.log("Upload image download rejected HTTP=\((response as? HTTPURLResponse)?.statusCode ?? 0)")
+                return nil
+            }
             let tempURL = FileManager.default.temporaryDirectory
                 .appendingPathComponent(UUID().uuidString)
                 .appendingPathExtension("jpg")
@@ -492,7 +552,7 @@ final class CloudKitService: ObservableObject {
             print("[CK] Downloaded image to temp: \(tempURL.lastPathComponent)")
             return tempURL
         } catch {
-            print("[CK] Image download failed: \(error)")
+            ImageDiagnostics.log("Upload image download failed: \(error.localizedDescription)")
             return nil
         }
     }
@@ -797,7 +857,10 @@ final class CloudKitService: ObservableObject {
 
         operation.recordWasChangedBlock = { _, result in
             guard case .success(let record) = result else { return }
-            if let recipe = Recipe(record: record) {
+            if var recipe = Recipe(record: record) {
+                recipe.imageAssetURL = Self.persistFetchedImage(for: record, recipeID: recipe.id)
+                recipe.imageNeedsRepair = record["imageAsset"] is CKAsset && recipe.imageAssetURL == nil
+                recipe.imageRevision = recipe.imageAssetURL.flatMap { try? String(contentsOf: $0.appendingPathExtension("revision"), encoding: .utf8) }
                 changedRecipes.append(recipe)
             } else if let category = Category(record: record) {
                 changedCategories.append(category)
