@@ -25,6 +25,8 @@ func groupBySection<Item>(
 
 struct RecipeDetailView: View {
 
+    @EnvironmentObject private var foldModel: FoldModel
+    @Environment(\.layoutDirection) private var layoutDirection
     @EnvironmentObject var libraryVM: RecipeLibraryViewModel
     @EnvironmentObject var groceryVM: GroceryViewModel
     @EnvironmentObject var mealPlanVM: MealPlanViewModel
@@ -40,11 +42,13 @@ struct RecipeDetailView: View {
     @State private var fetchImageError: String? = nil
     @State private var visibleHeight: CGFloat = 0
     private let libraryControls: AnyView?
+    private let onExpand: (() -> Void)?
     private let isPane: Bool
     private let importService = ImportService()
     @Environment(\.dismiss) private var dismiss
 
-    init(recipe: Recipe, isPane: Bool = false, libraryControls: AnyView? = nil) {
+    init(recipe: Recipe, isPane: Bool = false, libraryControls: AnyView? = nil, onExpand: (() -> Void)? = nil) {
+        self.onExpand = onExpand
         self.libraryControls = libraryControls
         self.isPane = isPane
         _vm = StateObject(wrappedValue: RecipeDetailViewModel(recipe: recipe))
@@ -88,29 +92,11 @@ struct RecipeDetailView: View {
             MiseTheme.background.ignoresSafeArea()
 
             GeometryReader { geometry in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-
-                        // Hero image
-                        heroImage
-
-                        // Content
-                        VStack(alignment: .leading, spacing: 24) {
-                            titleBlock
-                            actionButtons
-                            if vm.recipe.macrosPerServing != nil || !vm.recipe.ingredients.isEmpty {
-                                macroSection
-                            }
-                            ingredientsSection
-                            stepsSection
-                        }
-                        .padding(.top, 20)
-                        .padding(.bottom, 20)
-                        .padding(.leading, geometry.safeAreaInsets.leading + 20)
-                        .padding(.trailing, geometry.safeAreaInsets.trailing + 20)
-                    }
+                if let columns = detailColumns(in: geometry) {
+                    splitContent(columns)
+                } else {
+                    stackedContent(in: geometry)
                 }
-                .ignoresSafeArea(edges: [.top, .horizontal])
             }
 
         }
@@ -126,6 +112,9 @@ struct RecipeDetailView: View {
         .miseToolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if let libraryControls { libraryControls }
+                if let onExpand {
+                    Button("Expand Recipe", systemImage: "arrow.up.left.and.arrow.down.right", action: onExpand)
+                }
                 Button("Share", systemImage: "square.and.arrow.up", action: presentShare)
                 Button("Edit", systemImage: "square.and.pencil") { showEdit = true }
             }
@@ -147,6 +136,131 @@ struct RecipeDetailView: View {
             // Editing the recipe's own serving count rebases the scaler.
             scaledServings = max(newValue, 1)
         }
+    }
+
+    private func stackedContent(in geometry: GeometryProxy) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+
+                // Hero image
+                heroImage
+
+                // Content
+                VStack(alignment: .leading, spacing: 24) {
+                    titleBlock
+                    actionButtons
+                    if vm.recipe.macrosPerServing != nil || !vm.recipe.ingredients.isEmpty {
+                        macroSection
+                    }
+                    ingredientsSection
+                    stepsSection
+                }
+                .padding(.top, 20)
+                .padding(.bottom, 20)
+                .padding(.leading, geometry.safeAreaInsets.leading + 20)
+                .padding(.trailing, geometry.safeAreaInsets.trailing + 20)
+            }
+        }
+        .ignoresSafeArea(edges: [.top, .horizontal])
+    }
+
+    private struct DetailColumns {
+        let left: CGFloat
+        let gap: CGFloat
+        let right: CGFloat
+        let isFold: Bool
+    }
+
+    private func detailColumns(in geometry: GeometryProxy) -> DetailColumns? {
+        let width: CGFloat = geometry.size.width
+        let bounds: CGRect = geometry.frame(in: .global)
+        if #available(iOS 27.1, *), !isPane, foldModel.posture == .book,
+           foldModel.foldAxis == .vertical, let fold = foldModel.foldFrame,
+           fold.intersects(bounds) {
+            let local: CGRect = fold.offsetBy(dx: -bounds.minX, dy: -bounds.minY)
+            let right: CGFloat = width - local.maxX
+            if local.minX > 0, right > 0 {
+                return DetailColumns(left: local.minX, gap: local.width, right: right, isFold: true)
+            }
+        }
+        guard width >= 700 else { return nil }
+        let half: CGFloat = (width - 1) / 2
+        return DetailColumns(left: half, gap: 1, right: half, isFold: false)
+    }
+
+    private var recipeOverview: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            heroImage
+            titleBlock.padding(.horizontal, 20)
+        }
+        .padding(.bottom, 20)
+    }
+
+    private func splitContent(_ columns: DetailColumns) -> some View {
+        VStack(spacing: 0) {
+            if !columns.isFold {
+                ScrollView { recipeOverview }
+                    .frame(height: min(240, visibleHeight * 0.4))
+            }
+            HStack(alignment: .top, spacing: 0) {
+                if layoutDirection == .rightToLeft {
+                    methodColumn.frame(width: columns.left).clipped()
+                    Color.clear.frame(width: columns.gap)
+                    ingredientColumn(showOverview: columns.isFold)
+                        .frame(width: columns.right).clipped()
+                } else {
+                    ingredientColumn(showOverview: columns.isFold)
+                        .frame(width: columns.left).clipped()
+                    Color.clear.frame(width: columns.gap)
+                    methodColumn.frame(width: columns.right).clipped()
+                }
+            }
+            .environment(\.layoutDirection, .leftToRight)
+        }
+    }
+
+    private func ingredientColumn(showOverview: Bool) -> some View {
+        VStack(spacing: 0) {
+            if showOverview {
+                ScrollView { recipeOverview }
+                    .frame(height: min(240, visibleHeight * 0.4))
+            }
+            ingredientScroll
+        }
+        .environment(\.layoutDirection, layoutDirection)
+    }
+
+    private var ingredientScroll: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 20, pinnedViews: [.sectionHeaders]) {
+                Section {
+                    VStack(alignment: .leading, spacing: 20) {
+                        actionButtons
+                        macroSection
+                        ingredientContents
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 20)
+                } header: {
+                    ingredientsHeader.padding(20).background(MiseTheme.background)
+                }
+            }
+        }
+        .environment(\.layoutDirection, layoutDirection)
+    }
+
+    private var methodColumn: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12, pinnedViews: [.sectionHeaders]) {
+                Section {
+                    methodContents.padding(.horizontal, 20).padding(.bottom, 20)
+                } header: {
+                    methodHeader.padding(20).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(MiseTheme.background)
+                }
+            }
+        }
+        .environment(\.layoutDirection, layoutDirection)
     }
 
     /// Assembles the share-sheet payload — the openable `.miserecipe` file first
@@ -425,36 +539,46 @@ struct RecipeDetailView: View {
     // MARK: - Ingredients
 
     private var ingredientsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ingredientsHeader
+            ingredientContents
+        }
+    }
+
+    private var ingredientsHeader: some View {
+        HStack {
+            Text("Ingredients")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(MiseTheme.textPrimary)
+            Spacer()
+            if !vm.recipe.ingredients.isEmpty {
+                Button {
+                    addedToList = true
+                    Task { await groceryVM.addFromRecipe(scaledIngredients) }
+                    Task {
+                        try? await Task.sleep(for: .seconds(2.5))
+                        addedToList = false
+                    }
+                } label: {
+                    Label(addedToList ? "Added to List" : "Add to List",
+                          systemImage: addedToList ? "checkmark.circle.fill" : "cart.badge.plus")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(addedToList ? .white : MiseTheme.accent)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(addedToList ? MiseTheme.accent : MiseTheme.accent.opacity(0.12))
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(addedToList)
+                .animation(.easeInOut(duration: 0.2), value: addedToList)
+            }
+        }
+    }
+
+    private var ingredientContents: some View {
         let groups = groupBySection(scaledIngredients) { $0.section }
         return VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Ingredients")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(MiseTheme.textPrimary)
-                Spacer()
-                if !vm.recipe.ingredients.isEmpty {
-                    Button {
-                        addedToList = true
-                        Task { await groceryVM.addFromRecipe(scaledIngredients) }
-                        Task {
-                            try? await Task.sleep(for: .seconds(2.5))
-                            addedToList = false
-                        }
-                    } label: {
-                        Label(addedToList ? "Added to List" : "Add to List",
-                              systemImage: addedToList ? "checkmark.circle.fill" : "cart.badge.plus")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(addedToList ? .white : MiseTheme.accent)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(addedToList ? MiseTheme.accent : MiseTheme.accent.opacity(0.12))
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(addedToList)
-                    .animation(.easeInOut(duration: 0.2), value: addedToList)
-                }
-            }
 
             if !vm.recipe.ingredients.isEmpty {
                 servingsScaler
@@ -565,12 +689,21 @@ struct RecipeDetailView: View {
     // MARK: - Steps
 
     private var stepsSection: some View {
-        let groups = groupBySection(vm.recipe.steps) { $0.section }
-        return VStack(alignment: .leading, spacing: 12) {
-            Text("Method")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(MiseTheme.textPrimary)
+        VStack(alignment: .leading, spacing: 12) {
+            methodHeader
+            methodContents
+        }
+    }
 
+    private var methodHeader: some View {
+        Text("Method")
+            .font(.system(size: 18, weight: .bold))
+            .foregroundStyle(MiseTheme.textPrimary)
+    }
+
+    private var methodContents: some View {
+        let groups = groupBySection(vm.recipe.steps) { $0.section }
+        return Group {
             VStack(alignment: .leading, spacing: 24) {
                 ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
                     stepGroup(group)

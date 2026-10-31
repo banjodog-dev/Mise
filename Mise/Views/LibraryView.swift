@@ -17,6 +17,7 @@ struct LibraryView: View {
     @State private var navigationPath: [String] = []
     @State private var usesPanes = false
     @State private var didPreselect = false
+    @State private var didOpenFirstRecipe = false
 
     @State private var showImport = false
     @State private var showNewRecipe = false
@@ -191,7 +192,8 @@ struct LibraryView: View {
     private var detailPane: some View {
         if let id = selectedRecipeID,
            let recipe = libraryVM.recipes.first(where: { $0.id == id }) {
-            RecipeDetailView(recipe: recipe, isPane: true, libraryControls: AnyView(headerButtons))
+            RecipeDetailView(recipe: recipe, isPane: true, libraryControls: AnyView(headerButtons),
+                             onExpand: { navigationPath.append(id) })
                 .id(id)
         } else {
             VStack(spacing: 12) {
@@ -205,6 +207,14 @@ struct LibraryView: View {
 
     private func preselectIfNeeded() {
         #if DEBUG
+        if !didOpenFirstRecipe,
+           ProcessInfo.processInfo.arguments.contains("-MiseOpenFirstRecipe"),
+           let recipe = libraryVM.recipes.first {
+            didOpenFirstRecipe = true
+            selectedRecipeID = recipe.id
+            navigationPath = [recipe.id]
+            return
+        }
         guard usesPanes, !didPreselect, selectedRecipeID == nil,
               ProcessInfo.processInfo.arguments.contains("-MiseSelectFirstRecipe"),
               let recipe = libraryVM.filteredRecipes.first else { return }
