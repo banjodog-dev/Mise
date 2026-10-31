@@ -183,7 +183,13 @@ final class RecipeLibraryViewModel: ObservableObject {
             }
             self.lastOpenWrites[key] = .now
             // Timestamp-only save: no reload, image upload, or user-facing error.
-            _ = try? await self.cloudKit.save(latest, lastOpenedOnly: true)
+            do {
+                _ = try await self.cloudKit.save(latest, lastOpenedOnly: true)
+            } catch {
+                // Keep the cached local timestamp; never retry a failed write.
+                self.openTasks[key] = nil
+                return
+            }
             self.openTasks[key] = nil
             if self.cloudKit.activeLibraryKey == library,
                let current = self.recipes.first(where: { $0.id == id }),
@@ -194,6 +200,8 @@ final class RecipeLibraryViewModel: ObservableObject {
     }
 
     private func canSyncOpened(_ recipe: Recipe) -> Bool {
+        guard recipe.cloudKitRecordID != nil else { return false }
+        guard cloudKit.canSyncLastOpened else { return false }
         guard cloudKit.isShared else { return true }
         // Shared participants may only write records they created.
         guard recipe.creatorUserRecordName != nil else { return false }

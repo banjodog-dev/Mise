@@ -130,6 +130,27 @@ enum CloudKitError: Error, LocalizedError {
 // MARK: - CloudKitService
 @MainActor
 final class CloudKitService: ObservableObject {
+    // Shared by all service instances, and reset only when the process exits.
+    private static var lastOpenedWritesDisabled = false
+    var canSyncLastOpened: Bool { !Self.lastOpenedWritesDisabled }
+
+    private static func rejectsLastOpened(_ error: Error) -> Bool {
+        if let ckError = error as? CKError {
+            if ckError.code == .invalidArguments || ckError.code == .serverRejectedRequest {
+                return true
+            }
+            if let partialErrors = ckError.partialErrorsByItemID,
+               partialErrors.values.contains(where: { rejectsLastOpened($0) }) {
+                return true
+            }
+        }
+        let description = (error as NSError).localizedDescription.lowercased()
+        return description.contains("unknown field")
+            || description.contains("unknown-field")
+            || (description.contains("lastopened")
+                && (description.contains("not deployed") || description.contains("not found")))
+    }
+
 
     // MARK: State
 
@@ -454,14 +475,25 @@ final class CloudKitService: ObservableObject {
         )
 
         if lastOpenedOnly {
+            guard recipe.cloudKitRecordID != nil else { return recipe }
+            guard canSyncLastOpened else { return recipe }
             zoneRecord["lastOpened"] = recipe.lastOpened as? CKRecordValue
-            let (results, _) = try await database.modifyRecords(
-                saving: [zoneRecord], deleting: [], savePolicy: .changedKeys
-            )
-            guard let result = results[zoneRecord.recordID] else {
-                throw CloudKitError.unknown(NSError(domain: "CK", code: -1))
+            do {
+                let (results, _) = try await database.modifyRecords(
+                    saving: [zoneRecord], deleting: [], savePolicy: .changedKeys
+                )
+                guard let result = results[zoneRecord.recordID] else {
+                    throw CloudKitError.unknown(NSError(domain: "CK", code: -1))
+                }
+                _ = try result.get()
+            } catch {
+                if Self.rejectsLastOpened(error) {
+                    Self.lastOpenedWritesDisabled = true
+                }
+                // The caller treats this optional sync as best effort and
+                // retains the timestamp in the local cache without retrying.
+                throw error
             }
-            _ = try result.get()
             return recipe
         }
 

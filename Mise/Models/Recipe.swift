@@ -187,7 +187,8 @@ struct Recipe: Identifiable, Hashable {
         record["title"] = title as CKRecordValue
         record["servings"] = servings as CKRecordValue
         record["createdAt"] = createdAt as CKRecordValue
-        record["lastOpened"] = lastOpened as? CKRecordValue
+        // lastOpened is not deployed in Production. Only the optional,
+        // timestamp-only save may attempt to write it.
 
         record["description"] = description as? CKRecordValue
         record["sourceURL"] = sourceURL as? CKRecordValue
