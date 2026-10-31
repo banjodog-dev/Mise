@@ -76,12 +76,21 @@ struct ContentView: View {
     private var floatingTimers: some View {
         GeometryReader { geometry in
             if cookTimers.activeCookViews.isEmpty, !cookTimers.running.isEmpty {
-                RunningTimersView(timers: cookTimers, compact: true)
+                RunningTimersView(
+                    timers: cookTimers, compact: true,
+                    compactAlignment: timerAlignment(in: geometry) == .bottomTrailing ? .trailing : .center
+                )
                     .padding(.horizontal, 16)
+                    .padding(.trailing, timerAlignment(in: geometry) == .bottomTrailing ? geometry.safeAreaInsets.trailing : 0)
                     .padding(.bottom, timerBottomPadding(in: geometry))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: timerAlignment(in: geometry))
             }
         }
+    }
+
+    private func timerAlignment(in geometry: GeometryProxy) -> Alignment {
+        geometry.size.width > geometry.size.height && foldModel.posture != .chair
+            ? .bottomTrailing : .bottom
     }
 
     private func timerBottomPadding(in geometry: GeometryProxy) -> CGFloat {

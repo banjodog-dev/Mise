@@ -4,6 +4,7 @@ import SwiftUI
 struct RunningTimersView: View {
     @ObservedObject var timers: CookTimerManager
     var compact = false
+    var compactAlignment: UnitPoint = .center
 
     private var ordered: [CookTimerManager.Running] {
         timers.running.values.sorted { $0.endDate < $1.endDate }
@@ -34,7 +35,7 @@ struct RunningTimersView: View {
                 .padding(.horizontal, compact ? 0 : 16)
                 .padding(.vertical, compact ? 0 : 6)
             }
-            .defaultScrollAnchor(compact ? .center : .leading, for: .alignment)
+            .defaultScrollAnchor(compact ? compactAlignment : .leading, for: .alignment)
             .fixedSize(horizontal: false, vertical: compact)
         }
     }
