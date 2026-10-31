@@ -671,7 +671,7 @@ struct RecipeGridCard: View {
         .clipShape(cardShape)
         // Separation from a soft shadow instead of the old orange perimeter
         // stroke — orange is now an accent (stars only).
-        .shadow(color: .black.opacity(squareLeading || squareTrailing ? 0 : 0.08), radius: 12, y: 4)
+        .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
     }
 
     private var thumbnail: some View {

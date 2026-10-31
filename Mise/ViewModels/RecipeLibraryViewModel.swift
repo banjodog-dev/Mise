@@ -60,6 +60,12 @@ final class RecipeLibraryViewModel: ObservableObject {
 
     init(cloudKit: CloudKitService) {
         self.cloudKit = cloudKit
+        #if DEBUG
+        if Self.isDemoLibrary {
+            populateDemoLibrary()
+            return
+        }
+        #endif
         // Hydrate the last-viewed library before any network work begins. Once
         // CloudKit setup resolves the full current identity, performLoad swaps to
         // that library's own cache before requesting its delta.
@@ -193,6 +199,9 @@ final class RecipeLibraryViewModel: ObservableObject {
     private var retryCount = 0
 
     func load() async {
+        #if DEBUG
+        if Self.isDemoLibrary { return }
+        #endif
         let libraryKey = cloudKit.activeLibraryKey
         if let loadTask, inFlightLibraryKey == libraryKey {
             await loadTask.value
@@ -418,6 +427,16 @@ final class RecipeLibraryViewModel: ObservableObject {
     // MARK: - CRUD
 
     func save(_ recipe: Recipe) async {
+        #if DEBUG
+        if Self.isDemoLibrary {
+            if let index = recipes.firstIndex(where: { $0.id == recipe.id }) {
+                recipes[index] = recipe
+            } else {
+                recipes.insert(recipe, at: 0)
+            }
+            return
+        }
+        #endif
         let previousImageURL = recipes.first(where: { $0.id == recipe.id })?.imageAssetURL
         do {
             let saved = try await cloudKit.save(recipe)
@@ -436,6 +455,12 @@ final class RecipeLibraryViewModel: ObservableObject {
     }
 
     func delete(_ recipe: Recipe) async {
+        #if DEBUG
+        if Self.isDemoLibrary {
+            recipes.removeAll { $0.id == recipe.id }
+            return
+        }
+        #endif
         do {
             try await cloudKit.delete(recipe)
             recipes.removeAll { $0.id == recipe.id }
@@ -511,3 +536,46 @@ final class RecipeLibraryViewModel: ObservableObject {
         await load()
     }
 }
+
+#if DEBUG
+// MARK: - In-memory simulator demo (-MiseDemoLibrary); never persisted
+private extension RecipeLibraryViewModel {
+    static var isDemoLibrary: Bool {
+        ProcessInfo.processInfo.arguments.contains("-MiseDemoLibrary")
+    }
+
+    func populateDemoLibrary() {
+        categories = [
+            Category(id: "demo-breakfast", name: "Breakfast", color: "#FFD93D", icon: "🍳"),
+            Category(id: "demo-dinner", name: "Dinner", color: "#4D96FF", icon: "🍝"),
+        ]
+        let titles = [
+            "Avocado Toast", "Blueberry Pancakes", "Overnight Oats",
+            "Shakshuka", "Lemon Ricotta French Toast with Summer Berries",
+            "Mushroom Risotto", "Roast Chicken", "Crispy Tofu Bowls",
+            "Tomato & Basil Pasta", "Salmon with Greens", "Chickpea Curry",
+            "Butternut Squash Soup", "Fish Tacos", "Spinach Lasagne",
+        ]
+        let now = Date.now
+        recipes = titles.enumerated().map { index, title in
+            Recipe(
+                id: "demo-recipe-\(index + 1)",
+                title: title,
+                categoryID: index < 5 ? "demo-breakfast" : "demo-dinner",
+                tags: index.isMultiple(of: 2) ? ["quick"] : [],
+                servings: [1, 2, 4, 6][index % 4],
+                macrosPerServing: index.isMultiple(of: 3) ? nil : MacroSummary(
+                    calories: Double(280 + index * 25),
+                    protein: Double(10 + index * 2),
+                    carbs: Double(30 + index * 3),
+                    fat: Double(8 + index)
+                ),
+                imageURL: index.isMultiple(of: 4) ? nil :
+                    "https://picsum.photos/seed/mise\(index + 1)/400/300",
+                rating: index.isMultiple(of: 3) ? nil : 3 + index % 3,
+                createdAt: now.addingTimeInterval(-Double(index) * 3600)
+            )
+        }
+    }
+}
+#endif
