@@ -37,8 +37,13 @@ struct ContentView: View {
         .observeFold(using: foldModel)
         .environmentObject(foldModel)
         #if DEBUG
-        .overlay(alignment: .topLeading) {
-            FoldDebugOverlay(model: foldModel)
+        .overlay(alignment: .bottomLeading) {
+            GeometryReader { geometry in
+                FoldDebugOverlay(model: foldModel)
+                    .padding(.bottom, 70 + geometry.safeAreaInsets.bottom)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            }
+            .allowsHitTesting(false)
         }
         #endif
     }
