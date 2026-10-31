@@ -32,13 +32,17 @@ struct LibraryView: View {
                         emptyState
                     } else if layout == .grid {
                         recipeGrid(metrics: gridMetrics(in: geometry))
-                            .padding(.bottom, geometry.safeAreaInsets.bottom)
+                            // Report the safe-area width to the scroll view while
+                            // placing the full-width mosaic at the screen edges.
+                            .padding(.leading, -geometry.safeAreaInsets.leading)
+                            .padding(.trailing, -geometry.safeAreaInsets.trailing)
                     } else {
                         recipeListView
                     }
                 }
-                // Only the mosaic bleeds; the header and list retain their safe areas.
-                .ignoresSafeArea(.container, edges: layout == .grid ? [.horizontal, .bottom] : [])
+                // Let the mosaic draw beyond the viewport, including beneath
+                // the bottom bar. Keep the safeAreaBar host in its safe area.
+                .scrollClipDisabled(layout == .grid)
                 .background(MiseTheme.background)
                 .refreshable { await refresh() }
                 .onScrollGeometryChange(for: CGFloat.self) { geometry in
