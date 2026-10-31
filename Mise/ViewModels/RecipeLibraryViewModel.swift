@@ -778,7 +778,7 @@ private extension RecipeLibraryViewModel {
         let instructions: [String]
         switch index {
         case 0: instructions = [
-            "Halve the tomatoes and toss with olive oil and a pinch of salt. Let them stand while you prepare the toast so their juices mingle with the oil.",
+            "Halve the tomatoes and toss with olive oil and a pinch of salt. Let them stand for 5 minutes while you prepare the toast so their juices mingle with the oil.",
             "Mash the avocado with lemon juice and the remaining salt, leaving a few small chunks for texture.",
             "Toast the sourdough until crisp and golden on both sides. Spread the avocado generously over each slice.",
             "Spoon over the tomatoes and their juices, then finish with chilli flakes. Serve immediately while the bread is still warm.",
@@ -796,28 +796,28 @@ private extension RecipeLibraryViewModel {
             "Top with raspberries and chopped almonds just before eating so the nuts stay crunchy.",
         ]
         case 3: instructions = [
-            "Dice the onion and pepper. Soften them in olive oil over medium heat for eight minutes, stirring occasionally until the edges begin to colour.",
-            "Add the minced garlic, cumin and paprika and stir for one minute. Pour in the tomatoes and simmer until the sauce is thick enough to hold a shallow well.",
+            "Dice the onion and pepper. Soften them in olive oil over medium heat for 8 minutes, stirring occasionally until the edges begin to colour.",
+            "Add the minced garlic, cumin and paprika and stir for 1 minute. Pour in the tomatoes and simmer until the sauce is thick enough to hold a shallow well.",
             "Make two wells in the sauce and crack an egg into each. Cover the pan and cook gently until the whites are set and the yolks remain soft.",
             "Scatter with chopped parsley and serve straight from the pan, spooning plenty of tomato sauce alongside each egg.",
         ]
         case 4: instructions = [
             "Whisk the egg, milk and vanilla in a shallow dish. In a separate bowl, beat the ricotta with lemon zest and half the honey until creamy.",
             "Dip the brioche into the egg mixture, turning once and allowing it to soak briefly without becoming so soft that it falls apart.",
-            "Heat the butter in a frying pan and cook the soaked slices for two to three minutes on each side, until golden and set in the centre.",
+            "Heat the butter in a frying pan and cook the soaked slices for 2-3 minutes on each side, until golden and set in the centre.",
             "Spread the warm toast with lemon ricotta, pile the berries on top and drizzle with the remaining honey.",
         ]
         case 5: instructions = [
             "Keep the stock hot in a small saucepan. Slice the mushrooms and brown them in half the butter, working in batches if necessary so they fry rather than steam.",
             "Set the mushrooms aside. Soften the chopped onion in the remaining butter, add the garlic and thyme, then stir in the rice until every grain looks glossy.",
             "Pour in the wine and stir until absorbed. Add hot stock a ladle at a time, stirring frequently and waiting until each addition is mostly absorbed before adding more.",
-            "After about twenty minutes, when the rice is tender with a little bite, fold in the mushrooms and Parmesan. Rest for two minutes and serve while loose and creamy.",
+            "After about twenty minutes, when the rice is tender with a little bite, fold in the mushrooms and Parmesan. Rest for 2 minutes and serve while loose and creamy.",
         ]
         case 6: instructions = [
             "Heat the oven to 200°C. Cut the potatoes and carrot into even pieces and toss with half the olive oil and salt in a roasting tin.",
             "Pat the chicken dry and rub with the remaining oil and salt. Place over the vegetables with the crushed garlic, rosemary and lemon wedge.",
-            "Roast for forty-five to fifty-five minutes, turning the vegetables halfway through, until the chicken reaches 75°C at the thickest part away from the bone.",
-            "Transfer the chicken to a warm plate and rest for ten minutes. Toss the vegetables through the roasting juices and serve with the rested chicken.",
+            "Roast for 45-55 minutes, turning the vegetables halfway through, until the chicken reaches 75°C at the thickest part away from the bone.",
+            "Transfer the chicken to a warm plate and rest for 10 minutes. Toss the vegetables through the roasting juices and serve with the rested chicken.",
         ]
         case 7: instructions = [
             "Press the tofu between clean towels, then cut into cubes. Cook the rice according to the packet instructions and keep covered until ready to serve.",
@@ -827,7 +827,7 @@ private extension RecipeLibraryViewModel {
         ]
         case 8: instructions = [
             "Bring a large pan of salted water to the boil. Gently warm the olive oil and sliced garlic in a separate pan until fragrant but not browned.",
-            "Add the tomatoes and simmer for fifteen minutes, stirring occasionally and crushing any large pieces with the back of a spoon.",
+            "Add the tomatoes and simmer for 15 minutes, stirring occasionally and crushing any large pieces with the back of a spoon.",
             "Cook the spaghetti until just al dente. Reserve a mug of cooking water before draining, then transfer the pasta straight into the sauce.",
             "Toss with a splash of pasta water until glossy. Tear in the basil, adjust the seasoning and serve with freshly grated Parmesan.",
         ]
@@ -839,14 +839,14 @@ private extension RecipeLibraryViewModel {
         ]
         case 10: instructions = [
             "Cook the rice according to the packet instructions. Meanwhile, finely chop the onion and soften it in the oil over medium heat.",
-            "Add the grated ginger, minced garlic and curry powder. Stir for one minute until fragrant, adding a splash of water if the spices begin to catch.",
-            "Stir in the chickpeas, tomatoes and coconut milk. Simmer uncovered for fifteen minutes, stirring occasionally, until the sauce thickens around the chickpeas.",
+            "Add the grated ginger, minced garlic and curry powder. Stir for 1 minute until fragrant, adding a splash of water if the spices begin to catch.",
+            "Stir in the chickpeas, tomatoes and coconut milk. Simmer uncovered for 15 minutes, stirring occasionally, until the sauce thickens around the chickpeas.",
             "Fold in the spinach and cook until wilted. Taste for seasoning and serve the curry over the hot basmati rice.",
         ]
         case 11: instructions = [
-            "Heat the oven to 200°C. Peel and cube the squash, toss with half the oil and roast for thirty minutes until tender and caramelised at the edges.",
+            "Heat the oven to 200°C. Peel and cube the squash, toss with half the oil and roast for 30 minutes until tender and caramelised at the edges.",
             "Chop the onion and carrot and soften in the remaining oil in a saucepan. Stir in the cumin and cook briefly until fragrant.",
-            "Add the roasted squash and stock. Simmer for ten minutes, then blend carefully until smooth, adding a little more water if the soup is too thick.",
+            "Add the roasted squash and stock. Simmer for 10 minutes, then blend carefully until smooth, adding a little more water if the soup is too thick.",
             "Season to taste and ladle into warm bowls. Swirl in the cream and scatter toasted pumpkin seeds over the top just before serving.",
         ]
         case 12: instructions = [
@@ -856,10 +856,10 @@ private extension RecipeLibraryViewModel {
             "Fill each tortilla with cabbage, flaked fish and sliced avocado. Spoon over the lime yoghurt and finish with coriander leaves.",
         ]
         case 13: instructions = [
-            "Heat the oven to 190°C. Soften the minced garlic in olive oil, add the passata and simmer for ten minutes while you prepare the filling.",
+            "Heat the oven to 190°C. Soften the minced garlic in olive oil, add the passata and simmer for 10 minutes while you prepare the filling.",
             "Wilt the spinach in a covered pan with a splash of water. Drain, squeeze out as much liquid as possible, then chop and mix with ricotta and nutmeg.",
             "Spread a little tomato sauce in a small baking dish. Layer the lasagne sheets, spinach filling and sauce, repeating until used and finishing with sauce.",
-            "Top with torn mozzarella and grated Parmesan. Bake for thirty-five to forty minutes until bubbling and golden, then rest for ten minutes before slicing.",
+            "Top with torn mozzarella and grated Parmesan. Bake for 35-40 minutes until bubbling and golden, then rest for 10 minutes before slicing.",
         ]
         default: return []
         }

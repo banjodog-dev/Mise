@@ -36,7 +36,7 @@ struct RecipeDetailView: View {
     @State private var shareItems: [Any] = []
     @State private var addedToList = false
     @State private var addedToPlan = false
-    @State private var showCookMode = false
+    @EnvironmentObject private var cookTimers: CookTimerManager
     @State private var scaledServings: Int
     @State private var isFetchingImage = false
     @State private var fetchImageError: String? = nil
@@ -128,9 +128,6 @@ struct RecipeDetailView: View {
         }
         .sheet(isPresented: $showShare) {
             ShareActivityView(items: shareItems)
-        }
-        .fullScreenCover(isPresented: $showCookMode) {
-            CookModeView(recipe: cookingRecipe)
         }
         .onChange(of: vm.recipe.servings) { _, newValue in
             // Editing the recipe's own serving count rebases the scaler.
@@ -477,7 +474,7 @@ struct RecipeDetailView: View {
 
     private var cookButton: some View {
         Button {
-            showCookMode = true
+            cookTimers.presentedRecipe = cookingRecipe
         } label: {
             Label("Start Cooking", systemImage: "flame.fill")
                 .font(.headline)

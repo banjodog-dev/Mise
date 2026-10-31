@@ -13,6 +13,8 @@ struct LibraryView: View {
 
     @EnvironmentObject private var foldModel: FoldModel
     @Environment(\.layoutDirection) private var layoutDirection
+    @State private var dismissedChairRecipeID: String?
+    @State private var chairPages: [String: Int] = [:]
     @State private var selectedRecipeID: String?
     @State private var navigationPath: [String] = []
     @State private var usesPanes = false
@@ -53,6 +55,8 @@ struct LibraryView: View {
                     RecipeDetailView(recipe: recipe)
                 }
             }
+            .onChange(of: selectedRecipeID) { _, _ in dismissedChairRecipeID = nil }
+            .onChange(of: foldModel.posture) { _, _ in dismissedChairRecipeID = nil }
             .onChange(of: navigationPath) { _, path in
                 if !usesPanes { selectedRecipeID = path.last }
             }
@@ -117,7 +121,7 @@ struct LibraryView: View {
 
     private func adaptiveContent(in geometry: GeometryProxy) -> some View {
         let arrangement = paneLayout(in: geometry)
-        return paneContent(arrangement)
+        return cookingOrPaneContent(arrangement)
             .background(MiseTheme.background)
             .onChange(of: arrangement.isSplit, initial: true) { _, split in
                 // Capture a pushed recipe before removing the path. Mark the
@@ -127,6 +131,28 @@ struct LibraryView: View {
                 navigationPath = split ? [] : (selectedRecipeID.map { [$0] } ?? [])
                 preselectIfNeeded()
             }
+    }
+
+    private var chairRecipe: Recipe? {
+        guard #available(iOS 27.1, *), foldModel.posture == .chair,
+              let id = selectedRecipeID, id != dismissedChairRecipeID else { return nil }
+        return libraryVM.recipes.first { $0.id == id }
+    }
+
+    @ViewBuilder
+    private func cookingOrPaneContent(_ arrangement: PaneLayout) -> some View {
+        if let recipe = chairRecipe {
+            ChairCookView(recipe: recipe, page: chairPage(for: recipe.id)) {
+                dismissedChairRecipeID = recipe.id
+            }
+            .id(recipe.id)
+        } else {
+            paneContent(arrangement)
+        }
+    }
+
+    private func chairPage(for id: String) -> Binding<Int> {
+        Binding(get: { chairPages[id, default: 0] }, set: { chairPages[id] = $0 })
     }
 
     @ViewBuilder
