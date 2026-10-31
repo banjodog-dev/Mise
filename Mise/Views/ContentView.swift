@@ -16,18 +16,27 @@ struct ContentView: View {
 
     }
 
+    private var chairTabVisibility: Visibility {
+        if #available(iOS 27.1, *), foldModel.posture == .chair { return .hidden }
+        return .visible
+    }
+
     var body: some View {
         TabView {
             LibraryView()
+                .toolbar(chairTabVisibility, for: .tabBar)
                 .tabItem { Label("Recipes", systemImage: "fork.knife") }
 
             GroceryView()
+                .toolbar(chairTabVisibility, for: .tabBar)
                 .tabItem { Label("Groceries", systemImage: "cart") }
 
             MealPlanView()
+                .toolbar(chairTabVisibility, for: .tabBar)
                 .tabItem { Label("Plan", systemImage: "calendar") }
 
             SettingsView()
+                .toolbar(chairTabVisibility, for: .tabBar)
                 .tabItem { Label("Settings", systemImage: "gear") }
         }
         .miseAdaptiveToolbar()
