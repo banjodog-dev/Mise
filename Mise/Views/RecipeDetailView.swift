@@ -192,15 +192,17 @@ struct RecipeDetailView: View {
     }
 
     private var recipeOverview: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            heroImage(imageHeight: 140, placeholderHeight: 140)
-            titleBlock.padding(.horizontal, 20)
-        }
-        .padding(.bottom, 12)
-        .fixedSize(horizontal: false, vertical: true)
+        Text(vm.recipe.title)
+            .font(.system(.title3, design: .serif, weight: .bold))
+            .foregroundStyle(MiseTheme.textPrimary)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
     }
 
     private func splitContent(_ columns: DetailColumns) -> some View {
+        // Keep split content inside the safe area; only the stacked hero extends above it.
         VStack(spacing: 0) {
             if !columns.isFold {
                 recipeOverview
