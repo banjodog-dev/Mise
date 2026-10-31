@@ -32,17 +32,10 @@ struct LibraryView: View {
                         emptyState
                     } else if layout == .grid {
                         recipeGrid(metrics: gridMetrics(in: geometry))
-                            // Report the safe-area width to the scroll view while
-                            // placing the full-width mosaic at the screen edges.
-                            .padding(.leading, -geometry.safeAreaInsets.leading)
-                            .padding(.trailing, -geometry.safeAreaInsets.trailing)
                     } else {
                         recipeListView
                     }
                 }
-                // Let the mosaic draw beyond the viewport, including beneath
-                // the bottom bar. Keep the safeAreaBar host in its safe area.
-                .scrollClipDisabled(layout == .grid)
                 .background(MiseTheme.background)
                 .refreshable { await refresh() }
                 .onScrollGeometryChange(for: CGFloat.self) { geometry in
@@ -59,7 +52,18 @@ struct LibraryView: View {
                         .overlay(alignment: .bottom) { refreshIndicator }
                 }
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .toolbar(.visible, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
+            .miseAdaptiveToolbar()
+            .task(id: thumbnailScale) {
+                for recipe in libraryVM.recipes.prefix(12) {
+                    RecipeImageLoader.shared.prefetch(cacheID: recipe.id, url: recipe.imageAssetURL,
+                        fallbackURL: recipe.imageURL.flatMap(URL.init), pixelSize: 200 * thumbnailScale)
+                }
+            }
+            .miseToolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) { headerButtons }
+            }
             .animation(.easeInOut(duration: 0.25), value: isRefreshing)
             .navigationDestination(for: Recipe.self) { RecipeDetailView(recipe: $0) }
             .miseStyle()
@@ -97,7 +101,6 @@ struct LibraryView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                headerButtons
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
@@ -145,11 +148,9 @@ struct LibraryView: View {
         .padding(.bottom, 12)
     }
 
-    /// Three icon buttons under a single shared glass capsule. The glass is
-    /// neutral — only the icons themselves get the orange via
-    /// `.foregroundStyle(.orange)`, so the material is never tinted.
+    /// Individual native toolbar controls; the system supplies adaptive glass.
     private var headerButtons: some View {
-        HStack(spacing: 0) {
+        Group {
             Button {
                 showSearch = true
             } label: {
@@ -167,7 +168,6 @@ struct LibraryView: View {
             }
             .buttonStyle(.plain)
         }
-        .glassEffect(.clear.interactive(), in: .capsule)
     }
 
     private func headerIcon(_ name: String) -> some View {
@@ -236,6 +236,7 @@ struct LibraryView: View {
                 NavigationLink(value: recipe) {
                     HStack(spacing: 12) {
                         RecipeImage(
+                            cacheID: recipe.id,
                             url: recipe.imageAssetURL ?? recipe.imageURL.flatMap(URL.init),
                             fallbackURL: recipe.imageURL.flatMap(URL.init),
                             revision: recipe.imageRevision,
@@ -330,18 +331,19 @@ struct LibraryView: View {
     // MARK: - Grid
 
     private func gridMetrics(in geometry: GeometryProxy) -> LibraryGridMetrics {
-        let insets = geometry.safeAreaInsets
-        let width = geometry.size.width + insets.leading + insets.trailing
+        // Geometry is already inside the system's safe content area.
+        let width = max(1, geometry.size.width - 32)
         var divisions: [CGRect] = []
         if #available(iOS 27.1, *) {
             divisions = geometry.reservedRegions(kind: .division).map { $0.frame }
         }
         let bounds = CGRect(origin: .zero, size: geometry.size)
         let fold = divisions.first { $0.height > $0.width && $0.intersects(bounds) }
-            .map { $0.offsetBy(dx: insets.leading, dy: 0) }
-        return LibraryGridMetrics(width: width, leading: insets.leading,
-                                  trailing: insets.trailing, division: fold)
+            .map { $0.offsetBy(dx: -16, dy: 0) }
+        return LibraryGridMetrics(width: width, division: fold)
     }
+
+    @Environment(\.displayScale) private var thumbnailScale
 
     private func recipeGrid(metrics: LibraryGridMetrics) -> some View {
         let recipes = libraryVM.filteredRecipes
@@ -353,7 +355,7 @@ struct LibraryView: View {
                         let index = row * count + column
                         let slot = metrics.columns[column]
                         if index < recipes.count {
-                            gridCard(recipes[index], slot: slot)
+                            gridCard(recipes[index])
                                 .frame(width: slot.width)
                         } else {
                             Color.clear.frame(width: slot.width)
@@ -363,28 +365,29 @@ struct LibraryView: View {
                         }
                     }
                 }
+                .onAppear {
+                    let start = min((row + 1) * count, recipes.count)
+                    let end = min(start + count * 2, recipes.count)
+                    for recipe in recipes[start..<end] {
+                        RecipeImageLoader.shared.prefetch(cacheID: recipe.id, url: recipe.imageAssetURL,
+                            fallbackURL: recipe.imageURL.flatMap(URL.init), pixelSize: 200 * thumbnailScale)
+                    }
+                }
             }
         }
         .frame(width: metrics.width)
+        .padding(.horizontal, 16)
         .padding(.bottom, 32)
     }
 
-    private func gridCard(_ recipe: Recipe, slot: LibraryGridMetrics.Column) -> some View {
+    private func gridCard(_ recipe: Recipe) -> some View {
         NavigationLink(value: recipe) {
             RecipeGridCard(
                 recipe: recipe,
                 category: libraryVM.category(for: recipe),
-                showSharedAttribution: showSharedAttribution(for: recipe),
-                leadingInset: slot.leadingInset,
-                trailingInset: slot.trailingInset,
-                squareLeading: slot.squareLeading,
-                squareTrailing: slot.squareTrailing
+                showSharedAttribution: showSharedAttribution(for: recipe)
             )
-            // Keep the meaningful hit area outside bars and the fold.
-            .contentShape(LibraryCardHitShape(
-                leading: slot.leadingInset, trailing: slot.trailingInset,
-                squareLeading: slot.squareLeading, squareTrailing: slot.squareTrailing
-            ))
+            .contentShape(RoundedRectangle(cornerRadius: MiseTheme.cardRadius))
         }
         .buttonStyle(.plain)
         .contextMenu { recipeContextMenu(for: recipe) }
@@ -487,70 +490,36 @@ private struct LibraryGridMetrics {
     struct Column {
         let width: CGFloat
         var gapAfter: CGFloat = 12
-        var leadingInset: CGFloat = 0
-        var trailingInset: CGFloat = 0
-        var squareLeading = false
-        var squareTrailing = false
     }
 
     let width: CGFloat
     let columns: [Column]
 
-    init(width: CGFloat, leading: CGFloat, trailing: CGFloat, division: CGRect?) {
+    init(width: CGFloat, division: CGRect?) {
         self.width = max(1, width)
-        func count(for span: CGFloat, firstInset: CGFloat, lastInset: CGFloat, minimum: Int) -> Int {
-            var count = max(minimum, Int(((span + 12) / 202).rounded()))
-            while count > minimum && (span - CGFloat(count - 1) * 12) / CGFloat(count)
-                - max(firstInset, lastInset) < 140 {
-                count -= 1
+        func count(for span: CGFloat, minimum: Int) -> Int {
+            var result = max(minimum, Int(((span + 12) / 202).rounded()))
+            while result > minimum && (span - CGFloat(result - 1) * 12) / CGFloat(result) < 140 {
+                result -= 1
             }
-            return count
+            return result
         }
-        func segment(_ span: CGFloat, count: Int, leading: CGFloat, trailing: CGFloat) -> [Column] {
-            let cardWidth = max(1, (span - CGFloat(count - 1) * 12) / CGFloat(count))
-            return (0..<count).map { index in
-                Column(width: cardWidth, leadingInset: index == 0 ? leading : 0,
-                       trailingInset: index == count - 1 ? trailing : 0,
-                       squareLeading: index == 0, squareTrailing: index == count - 1)
-            }
+        func segment(_ span: CGFloat, count: Int) -> [Column] {
+            Array(repeating: Column(width: max(1, (span - CGFloat(count - 1) * 12) / CGFloat(count))), count: count)
         }
-        if let division,
-           division.midX > max(12, division.width) / 2,
-           division.midX + max(12, division.width) / 2 < self.width {
-            // Center a gutter of at least 12pt on the fold; no card crosses it.
-            // Excluding the entire region also keeps badges and text clear of it.
+        if let division {
             let halfGap = max(12, division.width) / 2
             let left = division.midX - halfGap
             let right = self.width - division.midX - halfGap
-            let perSide = min(count(for: left, firstInset: leading, lastInset: 0, minimum: 1),
-                              count(for: right, firstInset: 0, lastInset: trailing, minimum: 1))
-            var first = segment(left, count: perSide, leading: leading, trailing: 0)
-            first[first.count - 1].gapAfter = halfGap * 2
-            columns = first + segment(right, count: perSide, leading: 0, trailing: trailing)
-        } else {
-            columns = segment(self.width,
-                              count: count(for: self.width, firstInset: leading, lastInset: trailing, minimum: 2),
-                              leading: leading, trailing: trailing)
+            if left > 0, right > 0 {
+                let perSide = min(count(for: left, minimum: 1), count(for: right, minimum: 1))
+                var first = segment(left, count: perSide)
+                first[first.count - 1].gapAfter = halfGap * 2
+                columns = first + segment(right, count: perSide)
+                return
+            }
         }
-    }
-}
-
-private struct LibraryCardHitShape: Shape {
-    let leading: CGFloat
-    let trailing: CGFloat
-    let squareLeading: Bool
-    let squareTrailing: Bool
-
-    func path(in rect: CGRect) -> Path {
-        let visible = CGRect(x: rect.minX + leading, y: rect.minY,
-                             width: max(0, rect.width - leading - trailing), height: rect.height)
-        return UnevenRoundedRectangle(
-            topLeadingRadius: squareLeading ? 0 : 20,
-            bottomLeadingRadius: squareLeading ? 0 : 20,
-            bottomTrailingRadius: squareTrailing ? 0 : 20,
-            topTrailingRadius: squareTrailing ? 0 : 20,
-            style: .continuous
-        ).path(in: visible)
+        columns = segment(self.width, count: count(for: self.width, minimum: 2))
     }
 }
 
@@ -644,20 +613,8 @@ struct RecipeGridCard: View {
     /// Continuous-corner radius for the whole card. The thumbnail's top
     /// corners and the info block's bottom corners share this value so they
     /// stay concentric — the cue for an iOS-26 "single object" card.
-    private let cardRadius: CGFloat = 20
-    var leadingInset: CGFloat = 0
-    var trailingInset: CGFloat = 0
-    var squareLeading = false
-    var squareTrailing = false
-
-    private var cardShape: UnevenRoundedRectangle {
-        UnevenRoundedRectangle(
-            topLeadingRadius: squareLeading ? 0 : cardRadius,
-            bottomLeadingRadius: squareLeading ? 0 : cardRadius,
-            bottomTrailingRadius: squareTrailing ? 0 : cardRadius,
-            topTrailingRadius: squareTrailing ? 0 : cardRadius,
-            style: .continuous
-        )
+    private var cardShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: MiseTheme.cardRadius)
     }
 
     private var imageURL: URL? {
@@ -679,13 +636,13 @@ struct RecipeGridCard: View {
     }
 
     private var thumbnail: some View {
-        RecipeImage(url: imageURL, fallbackURL: recipe.imageURL.flatMap(URL.init),
+        RecipeImage(cacheID: recipe.id, url: imageURL, fallbackURL: recipe.imageURL.flatMap(URL.init),
                     revision: recipe.imageRevision, targetSize: 200, iconSize: 26)
             .frame(maxWidth: .infinity)
             .frame(height: 150)
             .clipped()
-            .overlay(alignment: .topLeading)  { attributionBadge.padding(.leading, leadingInset) }
-            .overlay(alignment: .topTrailing) { categoryBadge.padding(.trailing, trailingInset) }
+            .overlay(alignment: .topLeading)  { attributionBadge }
+            .overlay(alignment: .topTrailing) { categoryBadge }
     }
 
     private var info: some View {
@@ -716,8 +673,6 @@ struct RecipeGridCard: View {
             .padding(.top, 2)
         }
         .padding(10)
-        .padding(.leading, leadingInset)
-        .padding(.trailing, trailingInset)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(MiseTheme.background)
     }
@@ -761,7 +716,7 @@ struct RecipeRowView: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            RecipeImage(url: imageURL, fallbackURL: recipe.imageURL.flatMap(URL.init),
+            RecipeImage(cacheID: recipe.id, url: imageURL, fallbackURL: recipe.imageURL.flatMap(URL.init),
                         revision: recipe.imageRevision, targetSize: 72, iconSize: 18)
                 .frame(width: 72, height: 72)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))

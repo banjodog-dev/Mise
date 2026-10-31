@@ -73,6 +73,7 @@ final class RecipeLibraryViewModel: ObservableObject {
         self.recipes = snapshot.recipes
         self.categories = snapshot.categories
         self.displayedLibraryKey = LocalCache.lastLibrary
+
     }
 
     // MARK: - Computed
@@ -290,10 +291,10 @@ final class RecipeLibraryViewModel: ObservableObject {
                 object: nil,
                 userInfo: ["libraryKey": libraryKey]
             )
-            NotificationCenter.default.post(name: .recipeImagesShouldRetry, object: nil)
             // Fire-and-forget so the spinner clears as soon as the fetch lands;
             // the migration mutates `recipes` on the MainActor as it saves.
             Task { await migrateTablespoonUnitsIfNeeded(libraryKey: libraryKey) }
+            scheduleAssetRepair(libraryKey: libraryKey)
             scheduleImageBackfillIfNeeded(libraryKey: libraryKey)
         } catch {
             guard !Task.isCancelled else { return }
@@ -379,12 +380,47 @@ final class RecipeLibraryViewModel: ObservableObject {
     /// Older imports may contain only a signed social thumbnail URL after the
     /// original best-effort local download failed. Repair these records in the
     /// background so refresh completion never waits on scraping or image upload.
+    private var assetRepairTask: Task<Void, Never>?
+    private var attemptedAssetRepairs: Set<CKRecord.ID> = []
+
+    private func scheduleAssetRepair(libraryKey: String) {
+        guard assetRepairTask == nil else { return }
+        let candidates = recipes
+        assetRepairTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.assetRepairTask = nil }
+            let ids = await Task.detached(priority: .utility) {
+                candidates.compactMap { recipe -> CKRecord.ID? in
+                    if recipe.imageNeedsRepair { return recipe.cloudKitRecordID }
+                    guard let url = recipe.imageAssetURL,
+                          !LocalImageStore.isManaged(url) || !FileManager.default.fileExists(atPath: url.path)
+                    else { return nil }
+                    return recipe.cloudKitRecordID
+                }
+            }.value.filter { !self.attemptedAssetRepairs.contains($0) }
+            let batch = Array(ids.prefix(12))
+            self.attemptedAssetRepairs.formUnion(batch)
+            let repaired = await self.cloudKit.repairImageRecords(batch)
+            guard self.cloudKit.activeLibraryKey == libraryKey else { return }
+            for recipe in repaired {
+                if let index = self.recipes.firstIndex(where: { $0.id == recipe.id }),
+                   candidates.first(where: { $0.id == recipe.id }) == self.recipes[index] {
+                    self.recipes[index] = recipe
+                }
+            }
+            if !repaired.isEmpty {
+                LocalCache.save(recipes: self.recipes, for: libraryKey)
+                NotificationCenter.default.post(name: .recipeImagesShouldRetry, object: nil)
+            }
+        }
+    }
+
     private func scheduleImageBackfillIfNeeded(libraryKey: String) {
         guard imageBackfillTask == nil else { return }
         let candidates = recipes.filter { recipe in
             let assetMissing: Bool
-            if let assetURL = recipe.imageAssetURL, assetURL.isFileURL {
-                assetMissing = !FileManager.default.fileExists(atPath: assetURL.path)
+            if recipe.imageAssetURL != nil {
+                assetMissing = false // Existing CKAssets use targeted record repair.
             } else {
                 assetMissing = recipe.imageAssetURL == nil
             }
@@ -403,6 +439,7 @@ final class RecipeLibraryViewModel: ObservableObject {
             guard let self else { return }
             defer { self.imageBackfillTask = nil }
             let service = ImportService()
+            var didRepair = false
             for recipe in candidates {
                 guard !Task.isCancelled, self.cloudKit.activeLibraryKey == libraryKey else { return }
                 var localURL: URL?
@@ -419,8 +456,9 @@ final class RecipeLibraryViewModel: ObservableObject {
                 repaired.imageAssetURL = localURL
                 repaired.imageRevision = nil
                 await self.save(repaired)
+                didRepair = true
             }
-            NotificationCenter.default.post(name: .recipeImagesShouldRetry, object: nil)
+            if didRepair { NotificationCenter.default.post(name: .recipeImagesShouldRetry, object: nil) }
         }
     }
 

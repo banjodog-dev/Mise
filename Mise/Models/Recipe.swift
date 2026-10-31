@@ -73,9 +73,11 @@ struct Recipe: Identifiable, Hashable {
     var macrosPerServing: MacroSummary?
     var imageURL: String?          // remote URL (fallback, may expire)
     var imageAssetURL: URL?        // local file URL from CKAsset (preferred)
-    /// System record revision used to invalidate derived thumbnails when the
+    /// Image-content fingerprint used to refresh the view when the
     /// stable local asset path is overwritten with newer bytes.
     var imageRevision: String?
+    /// Local-only marker; never discard the library delta token for an asset failure.
+    var imageNeedsRepair = false
     var rating: Int?               // 1...5; nil = unrated
     var createdAt: Date
     var cloudKitRecordID: CKRecord.ID?
@@ -141,7 +143,7 @@ struct Recipe: Identifiable, Hashable {
         self.createdAt = createdAt
         self.cloudKitRecordID = record.recordID
         self.creatorUserRecordName = record.creatorUserRecordID?.recordName
-        self.imageRevision = record.recordChangeTag
+        self.imageRevision = nil
 
         self.description = record["description"] as? String
         self.sourceURL = record["sourceURL"] as? String
@@ -240,6 +242,7 @@ struct Recipe: Identifiable, Hashable {
         lhs.imageURL == rhs.imageURL &&
         lhs.imageAssetURL == rhs.imageAssetURL &&
         lhs.imageRevision == rhs.imageRevision &&
+        lhs.imageNeedsRepair == rhs.imageNeedsRepair &&
         lhs.rating == rhs.rating &&
         lhs.createdAt == rhs.createdAt &&
         lhs.cloudKitRecordID == rhs.cloudKitRecordID &&
@@ -259,7 +262,7 @@ struct Recipe: Identifiable, Hashable {
 extension Recipe: Codable {
     enum CodingKeys: String, CodingKey {
         case id, title, description, sourceURL, categoryID, tags, servings
-        case ingredients, steps, macrosPerServing, imageURL, imageAssetURL, imageRevision
+        case ingredients, steps, macrosPerServing, imageURL, imageAssetURL, imageRevision, imageNeedsRepair
         case rating, createdAt, creatorUserRecordName
         case cloudKitRecordName, cloudKitZoneName, cloudKitZoneOwnerName
     }
@@ -278,7 +281,14 @@ extension Recipe: Codable {
         self.macrosPerServing = try c.decodeIfPresent(MacroSummary.self, forKey: .macrosPerServing)
         self.imageURL = try c.decodeIfPresent(String.self, forKey: .imageURL)
         self.imageAssetURL = try c.decodeIfPresent(URL.self, forKey: .imageAssetURL)
+        // App container UUIDs can change after restore/update. Managed images
+        // belong to the current Application Support directory, not that UUID.
+        if let stored = imageAssetURL, stored.isFileURL,
+           stored.deletingLastPathComponent().lastPathComponent == "RecipeImages" {
+            imageAssetURL = LocalImageStore.directory.appendingPathComponent(stored.lastPathComponent)
+        }
         self.imageRevision = try c.decodeIfPresent(String.self, forKey: .imageRevision)
+        self.imageNeedsRepair = try c.decodeIfPresent(Bool.self, forKey: .imageNeedsRepair) ?? false
         self.rating = try c.decodeIfPresent(Int.self, forKey: .rating)
         self.createdAt = try c.decode(Date.self, forKey: .createdAt)
         self.creatorUserRecordName = try c.decodeIfPresent(String.self, forKey: .creatorUserRecordName)
@@ -308,6 +318,7 @@ extension Recipe: Codable {
         try c.encodeIfPresent(imageURL, forKey: .imageURL)
         try c.encodeIfPresent(imageAssetURL, forKey: .imageAssetURL)
         try c.encodeIfPresent(imageRevision, forKey: .imageRevision)
+        try c.encode(imageNeedsRepair, forKey: .imageNeedsRepair)
         try c.encodeIfPresent(rating, forKey: .rating)
         try c.encode(createdAt, forKey: .createdAt)
         try c.encodeIfPresent(creatorUserRecordName, forKey: .creatorUserRecordName)

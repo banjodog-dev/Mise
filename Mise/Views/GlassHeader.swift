@@ -61,3 +61,42 @@ extension View {
         modifier(ScrollCollapseModifier(collapsed: collapsed))
     }
 }
+
+// Real navigation items let Duo place controls below the right status cluster.
+// Keep all new APIs behind availability checks for the iOS 26.2 target.
+extension View {
+    @ViewBuilder
+    func miseAdaptiveToolbar() -> some View {
+        if #available(iOS 27.1, *) {
+            self.modifier(MiseVerticalToolbarModifier())
+        } else {
+            self
+        }
+    }
+}
+
+@available(iOS 27.1, *)
+private struct MiseVerticalToolbarModifier: ViewModifier {
+    @Environment(\.toolbarVerticalEdge) private var verticalEdge
+
+    func body(content: Content) -> some View {
+        content
+            .toolbarVerticalBehavior(.automatic)
+            // The edge is system-owned/read-only. Preserve page controls when
+            // the system installs the landscape rail; let app tabs compress.
+            .toolbarVerticalCompressionBehavior(verticalEdge == nil ? .automatic : .prefersToolbarItems)
+            .toolbarMinimizationBehavior(.never, for: .navigationBar)
+            .toolbarMinimizationBehavior(.onScrollDown, for: .tabBar)
+    }
+}
+
+extension View {
+    @ViewBuilder
+    func miseToolbar<Items: ToolbarContent>(@ToolbarContentBuilder content: () -> Items) -> some View {
+        if #available(iOS 27.1, *) {
+            self.toolbar { content().axisBehavior(.verticalPreferred) }
+        } else {
+            self.toolbar { content() }
+        }
+    }
+}

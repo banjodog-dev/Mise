@@ -32,7 +32,12 @@ struct MealPlanView: View {
                 .background(MiseTheme.background)
                 .safeAreaBar(edge: .top) { customHeader }
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .toolbar(.visible, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
+            .miseAdaptiveToolbar()
+            .miseToolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) { headerButtons }
+            }
             .navigationDestination(for: Recipe.self) { RecipeDetailView(recipe: $0) }
             .miseStyle()
             .task { await mealPlanVM.load() }
@@ -82,17 +87,14 @@ struct MealPlanView: View {
             }
             .buttonStyle(.plain)
             Spacer()
-            headerButtons
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
     }
 
-    /// Previous / next week steppers under a single shared glass capsule.
-    /// Glass body is never tinted; only the icons take the accent via
-    /// `.foregroundStyle(.orange)`.
+    /// Individual week steppers for the adaptive system toolbar.
     private var headerButtons: some View {
-        HStack(spacing: 0) {
+        Group {
             Button {
                 shiftWeek(by: -1)
             } label: {
@@ -107,7 +109,6 @@ struct MealPlanView: View {
             }
             .buttonStyle(.plain)
         }
-        .glassEffect(.clear.interactive(), in: .capsule)
     }
 
     private func headerIcon(_ name: String) -> some View {
@@ -304,7 +305,7 @@ struct MealPlanView: View {
 
     private func mealThumbnail(_ recipe: Recipe?) -> some View {
         let url = recipe.flatMap { $0.imageAssetURL ?? $0.imageURL.flatMap(URL.init) }
-        return RecipeImage(url: url, fallbackURL: recipe?.imageURL.flatMap(URL.init),
+        return RecipeImage(cacheID: recipe?.id ?? "missing-meal", url: url, fallbackURL: recipe?.imageURL.flatMap(URL.init),
                            revision: recipe?.imageRevision, targetSize: 52, iconSize: 16)
             .frame(width: 52, height: 52)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))

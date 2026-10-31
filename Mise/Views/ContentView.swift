@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct ContentView: View {
-    @State private var containerWidth: CGFloat = 0
 
     init() {
         // Clean up tab bar appearance — white, no blur
@@ -29,12 +28,8 @@ struct ContentView: View {
             SettingsView()
                 .tabItem { Label("Settings", systemImage: "gear") }
         }
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.width
-        } action: { _, width in
-            containerWidth = width
-        }
-        .tabBarMinimizeBehavior(containerWidth >= 760 ? .never : .onScrollDown)
+        .miseAdaptiveToolbar()
+        .tabBarMinimizeBehavior(.onScrollDown)
         .tint(MiseTheme.accent)
         .miseStyle()
     }

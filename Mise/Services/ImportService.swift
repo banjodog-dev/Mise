@@ -287,12 +287,28 @@ final class ImportService {
     /// keeps its picture after the source URL expires. Returns the local file
     /// URL, or nil on any failure.
     private func cachedImage(from remoteURL: URL) async -> URL? {
-        guard let (data, _) = try? await session.data(from: remoteURL),
-              let image = UIImage(data: data),
-              let jpeg = image.jpegData(compressionQuality: 0.9) else { return nil }
+        let data: Data
+        do {
+            let (bytes, response) = try await session.data(from: remoteURL)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode), bytes.count <= 25 * 1024 * 1024 else {
+                ImageDiagnostics.log("Import image rejected HTTP=\((response as? HTTPURLResponse)?.statusCode ?? 0)")
+                return nil
+            }
+            data = bytes
+        } catch {
+            ImageDiagnostics.log("Import image download failed: \(error.localizedDescription)")
+            return nil
+        }
+        guard let image = UIImage(data: data),
+              let jpeg = image.jpegData(compressionQuality: 0.9) else {
+            ImageDiagnostics.log("Import image decode failed")
+            return nil
+        }
         let dest = LocalImageStore.urlForNewImage(ext: "jpg")
         do {
-            try jpeg.write(to: dest)
+            try jpeg.write(to: dest, options: .atomic)
+            ImageDiagnostics.log("Import image retained in Application Support")
             return dest
         } catch {
             return nil
@@ -322,7 +338,8 @@ final class ImportService {
         guard let jpeg = chosen.jpegData(compressionQuality: 0.85) else { return nil }
         let dest = LocalImageStore.urlForNewImage(ext: "jpg")
         do {
-            try jpeg.write(to: dest)
+            try jpeg.write(to: dest, options: .atomic)
+            ImageDiagnostics.log("Import image retained in Application Support")
             return dest
         } catch {
             return nil

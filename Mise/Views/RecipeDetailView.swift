@@ -82,43 +82,42 @@ struct RecipeDetailView: View {
         ZStack(alignment: .topLeading) {
             MiseTheme.background.ignoresSafeArea()
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
+            GeometryReader { geometry in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
 
-                    // Hero image
-                    heroImage
+                        // Hero image
+                        heroImage
 
-                    // Content
-                    VStack(alignment: .leading, spacing: 24) {
-                        titleBlock
-                        actionButtons
-                        if vm.recipe.macrosPerServing != nil || !vm.recipe.ingredients.isEmpty {
-                            macroSection
+                        // Content
+                        VStack(alignment: .leading, spacing: 24) {
+                            titleBlock
+                            actionButtons
+                            if vm.recipe.macrosPerServing != nil || !vm.recipe.ingredients.isEmpty {
+                                macroSection
+                            }
+                            ingredientsSection
+                            stepsSection
                         }
-                        ingredientsSection
-                        stepsSection
+                        .padding(.top, 20)
+                        .padding(.bottom, 20)
+                        .padding(.leading, geometry.safeAreaInsets.leading + 20)
+                        .padding(.trailing, geometry.safeAreaInsets.trailing + 20)
                     }
-                    .padding(20)
                 }
+                .ignoresSafeArea(edges: [.top, .horizontal])
             }
-            .ignoresSafeArea(edges: .top)
 
-            // Floating nav bar — real glass to match the recipe-card badges
-            // and toolbar capsules. Never tint the glass body; the glyph
-            // carries the colour.
-            HStack {
-                Button {
-                    dismiss()
-                } label: {
-                    floatingNavIcon("chevron.left")
-                }
-                Spacer()
-                detailActionPill
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
         }
-        .navigationBarHidden(true)
+        .toolbar(.visible, for: .navigationBar)
+        .navigationBarTitleDisplayMode(.inline)
+        .miseAdaptiveToolbar()
+        .miseToolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button("Share", systemImage: "square.and.arrow.up", action: presentShare)
+                Button("Edit", systemImage: "square.and.pencil") { showEdit = true }
+            }
+        }
         .miseStyle()
         .sheet(isPresented: $showEdit) {
             RecipeEditView(recipe: vm.recipe) { updated in
@@ -136,42 +135,6 @@ struct RecipeDetailView: View {
             // Editing the recipe's own serving count rebases the scaler.
             scaledServings = max(newValue, 1)
         }
-    }
-
-    private func floatingNavIcon(_ name: String) -> some View {
-        Image(systemName: name)
-            .font(.system(size: 16, weight: .semibold))
-            .foregroundStyle(MiseTheme.textPrimary)
-            .frame(width: 38, height: 38)
-            .glassEffect(.regular.interactive(), in: .circle)
-    }
-
-    // Share + Edit share one glass capsule — the two-button pill vocabulary the
-    // library header uses (LibraryView.headerButtons). The glass body stays
-    // untinted; the glyphs carry the colour.
-    private var detailActionPill: some View {
-        HStack(spacing: 0) {
-            Button(action: presentShare) {
-                pillIcon("square.and.arrow.up")
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                showEdit = true
-            } label: {
-                pillIcon("square.and.pencil")
-            }
-            .buttonStyle(.plain)
-        }
-        .glassEffect(.regular.interactive(), in: .capsule)
-    }
-
-    private func pillIcon(_ name: String) -> some View {
-        Image(systemName: name)
-            .font(.system(size: 16, weight: .semibold))
-            .foregroundStyle(MiseTheme.textPrimary)
-            .frame(width: 38, height: 38)
-            .contentShape(Rectangle())
     }
 
     /// Assembles the share-sheet payload — the openable `.miserecipe` file first
@@ -195,8 +158,11 @@ struct RecipeDetailView: View {
     @ViewBuilder
     private var heroImage: some View {
         if let url = imageURL {
-            let hero = RecipeImage(url: url, fallbackURL: vm.recipe.imageURL.flatMap(URL.init),
-                                   revision: vm.recipe.imageRevision, targetSize: 430, iconSize: 48)
+            let hero = GeometryReader { geometry in
+                RecipeImage(cacheID: vm.recipe.id, url: url, fallbackURL: vm.recipe.imageURL.flatMap(URL.init),
+                                   revision: vm.recipe.imageRevision,
+                                   targetSize: max(geometry.size.width, 300), iconSize: 48)
+            }
                 .frame(maxWidth: .infinity)
                 .frame(height: 300)
                 .clipped()
