@@ -38,10 +38,14 @@ struct RecipeDetailView: View {
     @State private var scaledServings: Int
     @State private var isFetchingImage = false
     @State private var fetchImageError: String? = nil
+    private let libraryControls: AnyView?
+    private let isPane: Bool
     private let importService = ImportService()
     @Environment(\.dismiss) private var dismiss
 
-    init(recipe: Recipe) {
+    init(recipe: Recipe, isPane: Bool = false, libraryControls: AnyView? = nil) {
+        self.libraryControls = libraryControls
+        self.isPane = isPane
         _vm = StateObject(wrappedValue: RecipeDetailViewModel(recipe: recipe))
         _scaledServings = State(initialValue: max(recipe.servings, 1))
     }
@@ -110,10 +114,12 @@ struct RecipeDetailView: View {
 
         }
         .toolbar(.visible, for: .navigationBar)
+        .navigationBarBackButtonHidden(isPane)
         .navigationBarTitleDisplayMode(.inline)
         .miseAdaptiveToolbar()
         .miseToolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
+                if let libraryControls { libraryControls }
                 Button("Share", systemImage: "square.and.arrow.up", action: presentShare)
                 Button("Edit", systemImage: "square.and.pencil") { showEdit = true }
             }

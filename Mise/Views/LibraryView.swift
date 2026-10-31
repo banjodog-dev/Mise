@@ -11,6 +11,13 @@ struct LibraryView: View {
     @EnvironmentObject var categoryVM: CategoryViewModel
     @EnvironmentObject var cloudKit: CloudKitService
 
+    @EnvironmentObject private var foldModel: FoldModel
+    @Environment(\.layoutDirection) private var layoutDirection
+    @State private var selectedRecipeID: String?
+    @State private var navigationPath: [String] = []
+    @State private var usesPanes = false
+    @State private var didPreselect = false
+
     @State private var showImport = false
     @State private var showNewRecipe = false
     @State private var showManageCategories = false
@@ -20,38 +27,11 @@ struct LibraryView: View {
     @AppStorage("libraryLayout") private var layout: LibraryLayout = .grid
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navigationPath) {
             GeometryReader { geometry in
-                ScrollView {
-                    if libraryVM.isLoading && libraryVM.recipes.isEmpty {
-                        ProgressView()
-                            .tint(MiseTheme.accent)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 80)
-                    } else if libraryVM.filteredRecipes.isEmpty {
-                        emptyState
-                    } else if layout == .grid {
-                        recipeGrid(metrics: gridMetrics(in: geometry))
-                    } else {
-                        recipeListView
-                    }
-                }
-                .background(MiseTheme.background)
-                .refreshable { await refresh() }
-                .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                    -(geometry.contentOffset.y + geometry.contentInsets.top)
-                } action: { _, newValue in
-                    pullOffset = max(0, newValue)
-                }
-                // `.safeAreaBar` (iOS 26) hosts the custom header AND applies the
-                // system scroll-edge effect to it, so the title stays legible as
-                // recipes scroll under. Never replace this with a manual gradient
-                // or background fill — the opaque layer kills the button glass.
-                .safeAreaBar(edge: .top) {
-                    customHeader
-                        .overlay(alignment: .bottom) { refreshIndicator }
-                }
+                adaptiveContent(in: geometry)
             }
+            .ignoresSafeArea(edges: usesPanes ? .top : [])
             .toolbar(.visible, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
             .miseAdaptiveToolbar()
@@ -62,10 +42,26 @@ struct LibraryView: View {
                 }
             }
             .miseToolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) { headerButtons }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if !usesPanes || selectedRecipeID == nil { headerButtons }
+                }
             }
             .animation(.easeInOut(duration: 0.25), value: isRefreshing)
-            .navigationDestination(for: Recipe.self) { RecipeDetailView(recipe: $0) }
+            .navigationDestination(for: String.self) { id in
+                if let recipe = libraryVM.recipes.first(where: { $0.id == id }) {
+                    RecipeDetailView(recipe: recipe)
+                }
+            }
+            .onChange(of: navigationPath) { _, path in
+                if !usesPanes { selectedRecipeID = path.last }
+            }
+            .onChange(of: libraryVM.recipes.map(\.id)) { _, ids in
+                if let id = selectedRecipeID, !ids.contains(id) {
+                    selectedRecipeID = nil
+                    navigationPath = []
+                }
+                preselectIfNeeded()
+            }
             .miseStyle()
             .sheet(isPresented: $showImport) { ImportView() }
             .sheet(isPresented: $showNewRecipe) {
@@ -85,6 +81,150 @@ struct LibraryView: View {
             } message: {
                 Text(libraryVM.error ?? "")
             }
+        }
+    }
+
+    // A single navigation host preserves the existing adaptive right rail.
+    // Fold frames are physical global coordinates; placement below is local.
+    private enum PaneLayout: Equatable {
+        case push
+        case columns(CGFloat, CGFloat, CGFloat)
+        case rows(CGFloat, CGFloat, CGFloat)
+
+        var isSplit: Bool { self != .push }
+    }
+
+    private func paneLayout(in geometry: GeometryProxy) -> PaneLayout {
+        guard #available(iOS 27.1, *), foldModel.posture != .closed else { return .push }
+        let bounds = geometry.frame(in: .global)
+        if let fold = foldModel.foldFrame, fold.intersects(bounds) {
+            let local = fold.offsetBy(dx: -bounds.minX, dy: -bounds.minY)
+            if foldModel.foldAxis == .horizontal {
+                let top = max(0, local.minY)
+                let bottom = max(0, geometry.size.height - local.maxY)
+                if top > 0, bottom > 0 { return .rows(top, local.height, bottom) }
+            } else if geometry.size.width >= 700 {
+                let left = max(0, local.minX)
+                let right = max(0, geometry.size.width - local.maxX)
+                if left > 0, right > 0 { return .columns(left, local.width, right) }
+            }
+        }
+        guard geometry.size.width >= 700 else { return .push }
+        let libraryWidth = max(320, geometry.size.width * 0.4)
+        return .columns(libraryWidth, 1, geometry.size.width - libraryWidth - 1)
+    }
+
+    private func adaptiveContent(in geometry: GeometryProxy) -> some View {
+        let arrangement = paneLayout(in: geometry)
+        return paneContent(arrangement)
+            .background(MiseTheme.background)
+            .onChange(of: arrangement.isSplit, initial: true) { _, split in
+                // Capture a pushed recipe before removing the path. Mark the
+                // new mode first so the path observer cannot clear selection.
+                if split, let id = navigationPath.last { selectedRecipeID = id }
+                usesPanes = split
+                navigationPath = split ? [] : (selectedRecipeID.map { [$0] } ?? [])
+                preselectIfNeeded()
+            }
+    }
+
+    @ViewBuilder
+    private func paneContent(_ arrangement: PaneLayout) -> some View {
+        switch arrangement {
+        case .push:
+            libraryPane
+        case let .columns(left, gap, right):
+            HStack(spacing: 0) {
+                if layoutDirection == .rightToLeft {
+                    detailPane.environment(\.layoutDirection, layoutDirection).frame(width: left).clipped()
+                    Color.clear.frame(width: gap)
+                    libraryPane.environment(\.layoutDirection, layoutDirection).frame(width: right).clipped()
+                } else {
+                    libraryPane.environment(\.layoutDirection, layoutDirection).frame(width: left).clipped()
+                    Color.clear.frame(width: gap)
+                    detailPane.environment(\.layoutDirection, layoutDirection).frame(width: right).clipped()
+                }
+            }
+            .environment(\.layoutDirection, .leftToRight)
+        case let .rows(top, gap, bottom):
+            VStack(spacing: 0) {
+                libraryPane.frame(height: top).clipped()
+                Color.clear.frame(height: gap)
+                detailPane.frame(height: bottom).clipped()
+            }
+        }
+    }
+
+    private var libraryPane: some View {
+        GeometryReader { geometry in
+            libraryScroll(in: geometry)
+                .padding(.top, usesPanes ? geometry.safeAreaInsets.top : 0)
+        }
+    }
+
+    private func libraryScroll(in geometry: GeometryProxy) -> some View {
+        ScrollView {
+            if libraryVM.isLoading && libraryVM.recipes.isEmpty {
+                ProgressView().tint(MiseTheme.accent)
+                    .frame(maxWidth: .infinity).padding(.top, 80)
+            } else if libraryVM.filteredRecipes.isEmpty {
+                emptyState
+            } else if layout == .grid {
+                recipeGrid(metrics: gridMetrics(in: geometry))
+            } else {
+                recipeListView
+            }
+        }
+        .background(MiseTheme.background)
+        .refreshable { await refresh() }
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            -(geometry.contentOffset.y + geometry.contentInsets.top)
+        } action: { _, value in
+            pullOffset = max(0, value)
+        }
+        .safeAreaBar(edge: .top) {
+            customHeader.overlay(alignment: .bottom) { refreshIndicator }
+        }
+    }
+
+    @ViewBuilder
+    private var detailPane: some View {
+        if let id = selectedRecipeID,
+           let recipe = libraryVM.recipes.first(where: { $0.id == id }) {
+            RecipeDetailView(recipe: recipe, isPane: true, libraryControls: AnyView(headerButtons))
+                .id(id)
+        } else {
+            VStack(spacing: 12) {
+                Image(systemName: "fork.knife").font(.largeTitle)
+                Text("Select a recipe").font(.title3)
+            }
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func preselectIfNeeded() {
+        #if DEBUG
+        guard usesPanes, !didPreselect, selectedRecipeID == nil,
+              ProcessInfo.processInfo.arguments.contains("-MiseSelectFirstRecipe"),
+              let recipe = libraryVM.filteredRecipes.first else { return }
+        didPreselect = true
+        selectedRecipeID = recipe.id
+        #endif
+    }
+
+    @ViewBuilder
+    private func recipeLink<Label: View>(_ recipe: Recipe, @ViewBuilder label: () -> Label) -> some View {
+        if usesPanes {
+            Button { selectedRecipeID = recipe.id } label: {
+                label()
+                    .overlay {
+                        RoundedRectangle(cornerRadius: MiseTheme.cardRadius)
+                            .strokeBorder(MiseTheme.accent.opacity(selectedRecipeID == recipe.id ? 0.5 : 0), lineWidth: 2)
+                    }
+            }
+        } else {
+            NavigationLink(value: recipe.id, label: label)
         }
     }
 
@@ -233,7 +373,11 @@ struct LibraryView: View {
     private var searchSheet: some View {
         NavigationStack {
             List(libraryVM.filteredRecipes) { recipe in
-                NavigationLink(value: recipe) {
+                Button {
+                    selectedRecipeID = recipe.id
+                    if !usesPanes { navigationPath = [recipe.id] }
+                    showSearch = false
+                } label: {
                     HStack(spacing: 12) {
                         RecipeImage(
                             cacheID: recipe.id,
@@ -252,7 +396,7 @@ struct LibraryView: View {
             .searchable(text: $libraryVM.searchText)
             .navigationTitle("Search")
             .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: Recipe.self) { RecipeDetailView(recipe: $0) }
+
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { showSearch = false }
@@ -333,13 +477,14 @@ struct LibraryView: View {
     private func gridMetrics(in geometry: GeometryProxy) -> LibraryGridMetrics {
         // Geometry is already inside the system's safe content area.
         let width = max(1, geometry.size.width - 32)
-        var divisions: [CGRect] = []
-        if #available(iOS 27.1, *) {
-            divisions = geometry.reservedRegions(kind: .division).map { $0.frame }
+        let bounds = geometry.frame(in: .global)
+        let fold: CGRect?
+        if foldModel.foldAxis == .vertical, let global = foldModel.foldFrame,
+           global.intersects(bounds) {
+            fold = global.offsetBy(dx: -bounds.minX - 16, dy: -bounds.minY)
+        } else {
+            fold = nil
         }
-        let bounds = CGRect(origin: .zero, size: geometry.size)
-        let fold = divisions.first { $0.height > $0.width && $0.intersects(bounds) }
-            .map { $0.offsetBy(dx: -16, dy: 0) }
         return LibraryGridMetrics(width: width, division: fold)
     }
 
@@ -381,7 +526,7 @@ struct LibraryView: View {
     }
 
     private func gridCard(_ recipe: Recipe) -> some View {
-        NavigationLink(value: recipe) {
+        recipeLink(recipe) {
             RecipeGridCard(
                 recipe: recipe,
                 category: libraryVM.category(for: recipe),
@@ -447,7 +592,7 @@ struct LibraryView: View {
     private var recipeListView: some View {
         LazyVStack(spacing: 12) {
             ForEach(libraryVM.filteredRecipes) { recipe in
-                NavigationLink(value: recipe) {
+                recipeLink(recipe) {
                     RecipeRowView(
                         recipe: recipe,
                         category: libraryVM.category(for: recipe),
