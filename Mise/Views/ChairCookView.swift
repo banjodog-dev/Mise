@@ -31,7 +31,7 @@ struct ChairCookView: View {
             let bottomStart = min(geometry.size.height, max(top, local.maxY))
             VStack(spacing: 0) {
                 half(controls: swapped)
-                    .padding(.top, geometry.safeAreaInsets.top)
+                    .padding(.top, topContentInset(in: geometry))
                     .frame(height: top).clipped()
                 Color.clear.frame(height: bottomStart - top)
                 half(controls: !swapped)
@@ -57,6 +57,15 @@ struct ChairCookView: View {
         if controls { controlsPane } else { instructions }
     }
 
+    private func topContentInset(in geometry: GeometryProxy) -> CGFloat {
+        let window = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first { $0.isKeyWindow }
+        let windowInset = max(0, (window?.safeAreaInsets.top ?? 0) - geometry.frame(in: .global).minY)
+        return max(geometry.safeAreaInsets.top, windowInset)
+    }
+
     private var instructions: some View {
         HStack(spacing: 0) {
             stepInstructions
@@ -70,7 +79,7 @@ struct ChairCookView: View {
     private var ingredientColumn: some View {
         ScrollView {
             StepIngredientPanel(recipe: recipe, page: page, checked: $checked,
-                                showAll: $showAllIngredients)
+                                showAll: $showAllIngredients, compact: true)
                 .padding(24)
         }
     }

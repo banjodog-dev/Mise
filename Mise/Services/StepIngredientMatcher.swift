@@ -15,6 +15,12 @@ enum StepIngredientMatcher {
         "sliced", "diced", "grated", "crushed", "peeled", "drained", "beaten"
     ]
 
+    private static let genericHeads: Set<String> = Set([
+        "juice", "oil", "water", "sauce", "stock", "broth", "powder", "zest",
+        "paste", "seed", "leaf", "extract", "vinegar", "cream", "milk",
+        "sugar", "flour", "salt", "pepper", "wine"
+    ].map { stem($0) })
+
     /// Pure entry point. IDs are always returned in recipe ingredient order.
     static func match(ingredients: [Ingredient], steps: [Step]) -> Mapping {
         let names = ingredients.map { words($0.name) }
@@ -34,7 +40,8 @@ enum StepIngredientMatcher {
             if !keys[index].isEmpty, keys[index] != names[index] {
                 candidates.append(Candidate(ingredient: index, tokens: keys[index], priority: 1))
             }
-            if let head = names[index].last, headCounts[head] == 1 {
+            if let head = names[index].last, headCounts[head] == 1,
+               !genericHeads.contains(head) {
                 fallbacks.append(Candidate(ingredient: index, tokens: [head], priority: 2))
             }
         }

@@ -455,6 +455,7 @@ struct StepIngredientPanel: View {
     let page: Int
     @Binding var checked: Set<String>
     @Binding var showAll: Bool
+    var compact = false
 
     private var visibleIDs: Set<String>? {
         guard page > 0, !showAll else { return nil }
@@ -463,17 +464,35 @@ struct StepIngredientPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Ingredients · \(recipe.servings) servings").font(.headline)
-                Spacer(minLength: 4)
-                if page > 0 {
-                    Button(showAll ? "This step" : "All ingredients") { showAll.toggle() }
-                        .font(.caption)
-                        .foregroundStyle(MiseTheme.textSecondary)
-                        .buttonStyle(.plain)
+            if compact {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Ingredients").font(.headline).lineLimit(1)
+                    HStack {
+                        Text("\(recipe.servings) servings")
+                        Spacer(minLength: 4)
+                        ingredientToggle
+                    }
+                    .font(.caption)
+                    .foregroundStyle(MiseTheme.textSecondary)
+                }
+            } else {
+                HStack {
+                    Text("Ingredients · \(recipe.servings) servings").font(.headline)
+                    Spacer(minLength: 4)
+                    ingredientToggle
                 }
             }
             IngredientChecklist(recipe: recipe, checked: $checked, ingredientIDs: visibleIDs)
+        }
+    }
+
+    @ViewBuilder
+    private var ingredientToggle: some View {
+        if page > 0 {
+            Button(showAll ? "This step" : "All ingredients") { showAll.toggle() }
+                .font(.caption)
+                .foregroundStyle(MiseTheme.textSecondary)
+                .buttonStyle(.plain)
         }
     }
 }
