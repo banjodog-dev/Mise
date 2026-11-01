@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- App Store distribution, uploaded straight to App Store Connect (TestFlight). -->
+    <key>method</key>
+    <string>app-store-connect</string>
+    <key>destination</key>
+    <string>upload</string>
+    <key>teamID</key>
+    <string>BFVFN4P4M2</string>
+    <!-- Manual signing with the local Apple Distribution identity and App Store profiles
+         created via the ASC API key, so key-only exports work without Xcode's Apple account
+         (the key can't use cloud-managed distribution certs). Profiles must be installed in
+         ~/Library/Developer/Xcode/UserData/Provisioning Profiles; they expire 2027-11-01. -->
+    <key>signingStyle</key>
+    <string>manual</string>
+    <key>signingCertificate</key>
+    <string>Apple Distribution</string>
+    <key>provisioningProfiles</key>
+    <dict>
+        <key>com.banjodog.mise</key>
+        <string>Mise App Store</string>
+        <key>com.banjodog.mise.ShareExtension</key>
+        <string>Mise Share Extension App Store</string>
+    </dict>
+    <key>uploadSymbols</key>
+    <true/>
+    <!-- Let Xcode manage App Store Connect-side build metadata. -->
+    <key>manageAppVersionAndBuildNumber</key>
+    <false/>
+</dict>
+</plist>
