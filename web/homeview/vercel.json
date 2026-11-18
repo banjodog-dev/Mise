@@ -21,6 +21,10 @@
   ],
   "rewrites": [
     {
+      "source": "/img/:id",
+      "destination": "/api/image?id=:id"
+    },
+    {
       "source": "/r/:id",
       "destination": "/api/page?id=:id"
     }

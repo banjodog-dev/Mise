@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
 import { inflateRawSync } from 'node:zlib';
+import { hostedImage, imageType } from './image.js';
 
 export const BASE_URL = 'https://mise-homeview.vercel.app';
-export const MAX_BODY = 128 * 1024;
+export const MAX_BODY = 2300000;
+export const MAX_RECIPE = 128 * 1024;
 export const MAX_JSON = 2 * 1024 * 1024;
 export const CACHE_SECONDS = 31536000;
 export const validID = id => typeof id === 'string' && id.length === 16 && /^[A-Za-z0-9_-]{16}$/.test(id);
@@ -40,7 +42,7 @@ export function validatePayload(value) {
 }
 
 export function decodePayload(encoded) {
-  if (typeof encoded !== 'string' || !/^[A-Za-z0-9_-]+$/.test(encoded) || encoded.length > MAX_BODY || encoded.length % 4 === 1) throw new InputError();
+  if (typeof encoded !== 'string' || !/^[A-Za-z0-9_-]+$/.test(encoded) || encoded.length > MAX_RECIPE || encoded.length % 4 === 1) throw new InputError();
   try {
     const compressed = Buffer.from(encoded, 'base64url');
     if (compressed.toString('base64url') !== encoded) throw new InputError();
@@ -64,7 +66,7 @@ const visibleImage = value => remoteURL(value, true) || (typeof value === 'strin
 export const escapeHTML = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 
 // Port of app.js/HomeViewLink.jsonLD: keep instructions flat, headings visible only.
-export function jsonLD(payload, id) {
+export function jsonLD(payload, id, image) {
   const recipe = {
     '@context': 'https://schema.org', '@type': 'Recipe', name: payload.t,
     recipeYield: `${payload.s} servings`, recipeIngredient: payload.g.flatMap(group => group.x),
@@ -74,7 +76,8 @@ export function jsonLD(payload, id) {
   for (const [key, target] of [['d', 'description'], ['pt', 'prepTime'], ['ct', 'cookTime'], ['tt', 'totalTime']]) {
     if (payload[key]) recipe[target] = payload[key];
   }
-  if (remoteURL(payload.i, true)) recipe.image = [remoteURL(payload.i, true)];
+  if (image) recipe.image = [`${BASE_URL}/${hostedImage(image).path}`];
+  else if (remoteURL(payload.i, true)) recipe.image = [remoteURL(payload.i, true)];
   if (remoteURL(payload.u)) recipe.isBasedOn = remoteURL(payload.u);
   return recipe;
 }
@@ -85,15 +88,18 @@ function duration(value) {
   const match = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(value);
   return match ? match.slice(1).map((number, index) => number ? `${number} ${['days', 'hr', 'min', 'sec'][index]}` : '').filter(Boolean).join(' ') : value;
 }
-export function renderRecipe(value, id) {
+export function renderRecipe(value, id, hosted) {
   if (!validID(id)) throw new InputError();
   const p = validatePayload(value);
-  const image = visibleImage(p.i);
+  if (hosted) hosted = hostedImage(hosted);
+  const image = hosted ? `${BASE_URL}/${hosted.path}` : visibleImage(p.i);
   const source = remoteURL(p.u);
   const description = p.d || `Ingredients and method for ${p.t}. Serves ${p.s}.`;
-  const data = JSON.stringify(jsonLD(p, id)).replace(/</g, '\\u003c');
+  const data = JSON.stringify(jsonLD(p, id, hosted)).replace(/</g, '\\u003c');
+  const metadataImage = hosted ? image : remoteURL(p.i, true);
   const head = `<meta name="description" content="${escapeHTML(description)}"><meta property="og:title" content="${escapeHTML(p.t)}">`
-    + (remoteURL(p.i, true) ? `<meta property="og:image" content="${escapeHTML(remoteURL(p.i, true))}">` : '')
+    + (metadataImage ? `<meta property="og:image" content="${escapeHTML(metadataImage)}"><meta name="twitter:card" content="summary_large_image">` : '')
+    + (hosted ? `<meta property="og:image:width" content="${hosted.width}"><meta property="og:image:height" content="${hosted.height}"><meta property="og:image:type" content="${imageType(hosted.path)}">` : '')
     + `<link rel="canonical" href="${pageURL(id)}"><script type="application/ld+json" id="recipe-data">${data}</script>`;
   const times = [['pt', 'Prep'], ['ct', 'Cook'], ['tt', 'Total']].filter(([key]) => p[key]).map(([key, label]) => `${label}: ${duration(p[key])}`);
   const sections = [['g', 'Ingredients', 'ul'], ['m', 'Method', 'ol']].map(([key, title, tag]) =>

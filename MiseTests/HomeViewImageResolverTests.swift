@@ -146,4 +146,59 @@ final class HomeViewImageResolverTests: XCTestCase {
         XCTAssertLessThanOrEqual(fromCache.utf8.count, 24 * 1024)
         XCTAssertNil(HomeViewThumbnail.make(localURL: file, remoteURL: nil, cacheID: cacheID, revision: "v2"))
     }
+
+    func testUploadUsesDisplayedCacheBeforeDownload() async throws {
+        let url = URL(string: stored)!
+        let cacheID = UUID().uuidString
+        let image = localImage()
+        let key = RecipeImageCache.key(cacheID: cacheID, url: url, pixelSize: 1024)
+        RecipeImageCache.shared.insert(image, forKey: key)
+        RecipeImageCache.shared.remember(key: key, cacheID: cacheID, url: url, pixelSize: 1024, revision: "v1")
+        let source = HomeViewUploadImage.Source(remoteURL: url, cacheID: cacheID, revision: "v1")
+        let data = await HomeViewUploadImage.make(source) { _ in
+            XCTFail("Displayed cache should avoid downloading the expired URL")
+            throw URLError(.badServerResponse)
+        }
+        let decoded = try XCTUnwrap(UIImage(data: XCTUnwrap(data)))
+        XCTAssertEqual(decoded.size.width, 1000)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(data).count, 1_400_000)
+    }
+
+    func testUploadDownloadsOffMainThreadAndMissingImageReturnsNone() async throws {
+        let bytes = try XCTUnwrap(localImage().jpegData(compressionQuality: 1))
+        let source = HomeViewUploadImage.Source(remoteURL: URL(string: stored), cacheID: UUID().uuidString)
+        let data = await HomeViewUploadImage.make(source) { request in
+            XCTAssertFalse(Thread.isMainThread)
+            XCTAssertNil(request.value(forHTTPHeaderField: "Referer"))
+            return (bytes, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                           headerFields: ["Content-Type": "image/jpeg"])!)
+        }
+        XCTAssertNotNil(data)
+        let missing = await HomeViewUploadImage.make(source) { _ in throw URLError(.timedOut) }
+        XCTAssertNil(missing)
+    }
+
+    func testUploadDownscalesPixelsAndReducesQualityForDetailedImage() async throws {
+        // Deterministic RGB noise exceeds the upload budget at quality 0.85.
+        let width = 1600, height = 1600
+        var state: UInt64 = 42
+        let pixels = Data((0..<(width * height * 4)).map { index -> UInt8 in
+            if index % 4 == 3 { return 255 }
+            state ^= state << 13; state ^= state >> 7; state ^= state << 17
+            return UInt8(truncatingIfNeeded: state)
+        })
+        let provider = try XCTUnwrap(CGDataProvider(data: pixels as CFData))
+        let bitmap = try XCTUnwrap(CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                                          bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                                          provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        let image = UIImage(cgImage: bitmap, scale: 2, orientation: .up)
+        XCTAssertGreaterThan(try XCTUnwrap(image.jpegData(compressionQuality: 0.85)).count, HomeViewUploadImage.maximumBytes)
+        let result = await Task.detached { HomeViewUploadImage.jpeg(image) }.value
+        let data = try XCTUnwrap(result)
+        XCTAssertLessThanOrEqual(data.count, HomeViewUploadImage.maximumBytes)
+        let decoded = try XCTUnwrap(UIImage(data: data)?.cgImage)
+        XCTAssertEqual(decoded.width, 1600)
+        XCTAssertEqual(decoded.height, 1600)
+    }
 }
