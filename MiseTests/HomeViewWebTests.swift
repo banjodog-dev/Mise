@@ -14,6 +14,15 @@ final class HomeViewWebTests: XCTestCase {
         configuration.setURLSchemeHandler(try Assets(bundle: Bundle(for: Self.self)), forURLScheme: "mise-test")
         configuration.userContentController.addUserScript(WKUserScript(source: """
             window.cspViolations = [];
+            document.addEventListener('DOMContentLoaded', () => {
+              window.atDOMContentLoaded = {
+                data: document.head.querySelector('script[type="application/ld+json"]')?.textContent ?? null,
+                title: document.title,
+                image: document.querySelector('meta[property="og:image"]')?.content ?? null,
+                referrer: document.querySelector('img')?.referrerPolicy ?? null,
+                parsing: window.recipeParsedWhileLoading === true
+              };
+            });
             addEventListener('securitypolicyviolation', event => {
               window.cspViolations.push(event.violatedDirective + ': ' + event.blockedURI);
             });
@@ -59,15 +68,25 @@ final class HomeViewWebTests: XCTestCase {
         }
         let data = try await text("document.getElementById('recipe-data').textContent")
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(data.utf8)) as? [String: Any])
-        var expected = HomeViewLink.jsonLD(for: try HomeViewLink.decode(String(fragment.dropFirst(2))))
-        expected["url"] = "mise-test://recipe/index.html"
+        let expected = HomeViewLink.jsonLD(for: try HomeViewLink.decode(String(fragment.dropFirst(2))))
         XCTAssertEqual(json as NSDictionary, expected as NSDictionary)
         let violations = try await text("JSON.stringify(window.cspViolations)")
         XCTAssertEqual(violations, "[]", "JSON-LD must remain valid under script-src 'self'")
         let lists = try await text("JSON.stringify([...document.querySelectorAll('ol')].map(list => list.children.length))")
         XCTAssertEqual(lists, "[2,1]")
-        let image = try await text("document.querySelector('img').alt + '|' + document.querySelector('img').loading")
-        XCTAssertEqual(image, "Crêpes 🥞|lazy")
+        try await waitFor("window.atDOMContentLoaded !== undefined")
+        let early = try await text("window.atDOMContentLoaded.data || ''")
+        XCTAssertEqual(early, data)
+        let parsing = try await webView.evaluateJavaScript("window.atDOMContentLoaded.parsing") as? Bool
+        XCTAssertEqual(parsing, true)
+        let earlyTitle = try await text("window.atDOMContentLoaded.title")
+        XCTAssertEqual(earlyTitle, "Crêpes 🥞")
+        let earlyImage = try await text("window.atDOMContentLoaded.image")
+        XCTAssertEqual(earlyImage, "https://example.com/crepes.jpg")
+        let referrer = try await text("window.atDOMContentLoaded.referrer || ''")
+        // The fixture's remote image may fail before DOMContentLoaded; a dedicated
+        // offline image test below verifies referrer policy without a network race.
+        XCTAssertTrue(["", "no-referrer"].contains(referrer))
         let overflow = try await webView.evaluateJavaScript("document.documentElement.scrollWidth > innerWidth") as? Bool
         XCTAssertEqual(overflow, false)
     }
@@ -81,8 +100,7 @@ final class HomeViewWebTests: XCTestCase {
         try await waitFor("document.getElementById('recipe-data') !== null")
         let data = try await text("document.getElementById('recipe-data').textContent")
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(data.utf8)) as? [String: Any])
-        var expected = HomeViewLink.jsonLD(for: payload)
-        expected["url"] = "mise-test://recipe/index.html"
+        let expected = HomeViewLink.jsonLD(for: payload)
         XCTAssertEqual(json as NSDictionary, expected as NSDictionary)
     }
 
@@ -115,6 +133,41 @@ final class HomeViewWebTests: XCTestCase {
         XCTAssertEqual(safe, true)
     }
 
+    func testFailingImageRemovesFigure() async throws {
+        var payload = HomeViewLink.payload(for: Recipe(title: "Broken photo", servings: 1,
+            ingredients: [Ingredient(name: "bread", quantity: 1, unit: "slice")], steps: [Step(text: "Toast")]))
+        // A real decode failure, completely offline; no synthetic error event.
+        payload.image = "data:image/jpeg;base64,YmFkLWltYWdl"
+        open("#r=" + (try HomeViewLink.encode(payload)))
+        try await waitFor("document.getElementById('recipe-data') !== null && document.querySelector('figure') === null")
+        let removed = try await webView.evaluateJavaScript("document.querySelector('img') === null") as? Bool
+        XCTAssertEqual(removed, true)
+        let json = try await text("document.getElementById('recipe-data').textContent")
+        XCTAssertFalse(json.contains("data:image"))
+    }
+
+    func testEmbeddedJPEGAndUncompressedLinkRenderBeforeDOMContentLoaded() async throws {
+        var payload = HomeViewLink.payload(for: Recipe(title: "Local photo", servings: 1,
+            ingredients: [Ingredient(name: "bread", quantity: 1, unit: "slice")], steps: [Step(text: "Toast")]))
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40))
+        let image = renderer.image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 40, height: 40))
+        }
+        payload.image = try XCTUnwrap(HomeViewThumbnail.dataURL(image))
+        let json = try JSONEncoder().encode(payload)
+        let encoded = json.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        open("#j=" + encoded)
+        try await waitFor("window.atDOMContentLoaded !== undefined && document.querySelector('img')?.naturalWidth > 0")
+        let referrer = try await text("window.atDOMContentLoaded.referrer")
+        XCTAssertEqual(referrer, "no-referrer")
+        let early = try await text("window.atDOMContentLoaded.data || ''")
+        XCTAssertTrue(early.contains("Local photo"))
+        let metadata = try await webView.evaluateJavaScript("JSON.parse(window.atDOMContentLoaded.data).image === undefined && window.atDOMContentLoaded.image === null") as? Bool
+        XCTAssertEqual(metadata, true)
+    }
+
     private final class Assets: NSObject, WKURLSchemeHandler {
         let root: URL
         let headers: [String: String]
@@ -134,7 +187,10 @@ final class HomeViewWebTests: XCTestCase {
             do {
                 let url = try XCTUnwrap(urlSchemeTask.request.url)
                 let file = root.appendingPathComponent(url.lastPathComponent)
-                let data = try Data(contentsOf: file)
+                var data = try Data(contentsOf: file)
+                if file.lastPathComponent == "app.js" {
+                    data.append(Data("\nwindow.recipeParsedWhileLoading = document.readyState === 'loading';".utf8))
+                }
                 var fields = headers
                 fields["Content-Type"] = ["html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8"][file.pathExtension]
                 let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: fields))

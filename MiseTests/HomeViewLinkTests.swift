@@ -40,18 +40,10 @@ final class HomeViewLinkTests: XCTestCase {
         for key in ["pt", "ct", "tt"] { XCTAssertNil(json[key]) }
     }
 
-    func testImageMustBeRemoteAndLocalAssetIsIgnored() {
-        var sample = recipe()
-        sample.imageAssetURL = URL(fileURLWithPath: "/tmp/crepes.jpg")
-        XCTAssertEqual(HomeViewLink.payload(for: sample).image, sample.imageURL)
-        for image in [nil, "file:///tmp/photo.jpg", "data:image/png;base64,abc", "/tmp/photo.jpg", "ftp://example.com/photo", "https:"] as [String?] {
-            sample.imageURL = image
-            XCTAssertNil(HomeViewLink.payload(for: sample).image)
-        }
-        for image in ["http://example.com/photo", "https://example.com/photo"] {
-            sample.imageURL = image
-            XCTAssertEqual(HomeViewLink.payload(for: sample).image, image)
-        }
+    func testImageRequiresExplicitResolution() {
+        let sample = recipe()
+        XCTAssertNil(HomeViewLink.payload(for: sample).image)
+        XCTAssertEqual(HomeViewLink.payload(for: sample, image: sample.imageURL).image, sample.imageURL)
     }
 
     func testEmptyOptionalsOmittedAndServingsClamped() throws {
@@ -73,15 +65,15 @@ final class HomeViewLinkTests: XCTestCase {
     func testJSONLDFlatSteps() throws {
         var sample = recipe()
         sample.steps = [Step(text: "Mix"), Step(text: "Cook")]
-        let payload = HomeViewLink.payload(for: sample)
+        let payload = HomeViewLink.payload(for: sample, image: sample.imageURL)
         let json = HomeViewLink.jsonLD(for: payload)
         XCTAssertEqual(json["@context"] as? String, "https://schema.org")
         XCTAssertEqual(json["@type"] as? String, "Recipe")
         XCTAssertEqual(json["name"] as? String, payload.title)
         XCTAssertEqual(json["description"] as? String, payload.description)
         XCTAssertEqual(json["recipeYield"] as? String, "4 servings")
-        XCTAssertEqual(json["url"] as? String, HomeViewLink.baseURL.absoluteString)
-        XCTAssertEqual(json["isBasedOn"] as? String, payload.source)
+        XCTAssertNil(json["url"])
+        XCTAssertNil(json["isBasedOn"])
         XCTAssertEqual(json["image"] as? [String], [try XCTUnwrap(payload.image)])
         XCTAssertEqual(json["recipeIngredient"] as? [String], payload.ingredients.flatMap(\.lines))
         let steps = try XCTUnwrap(json["recipeInstructions"] as? [[String: String]])
@@ -95,12 +87,10 @@ final class HomeViewLinkTests: XCTestCase {
         payload.cookTime = "PT1H"
         payload.totalTime = "PT1H15M"
         let json = HomeViewLink.jsonLD(for: payload)
-        let sections = try XCTUnwrap(json["recipeInstructions"] as? [[String: Any]])
-        XCTAssertEqual(sections.count, 3)
-        XCTAssertTrue(sections.allSatisfy { $0["@type"] as? String == "HowToSection" })
-        XCTAssertEqual(sections[0]["name"] as? String, "Batter")
-        XCTAssertNil(sections[2]["name"])
-        XCTAssertEqual((sections[0]["itemListElement"] as? [[String: String]])?.map { $0["text"] }, ["Whisk 🥣", "Rest"])
+        let steps = try XCTUnwrap(json["recipeInstructions"] as? [[String: String]])
+        XCTAssertEqual(steps.count, 4)
+        XCTAssertTrue(steps.allSatisfy { $0["@type"] == "HowToStep" })
+        XCTAssertEqual(steps.compactMap { $0["text"] }, ["Whisk 🥣", "Rest", "Cook", "Enjoy"])
         XCTAssertEqual(json["prepTime"] as? String, "PT15M")
         XCTAssertEqual(json["cookTime"] as? String, "PT1H")
         XCTAssertEqual(json["totalTime"] as? String, "PT1H15M")
@@ -131,7 +121,7 @@ final class HomeViewLinkTests: XCTestCase {
     }
 
     private func decodedURL(_ recipe: Recipe) throws -> HomeViewPayload {
-        let url = try HomeViewLink.url(for: recipe).get()
+        let url = try HomeViewLink.url(for: recipe, resolvedImage: recipe.imageURL).get()
         XCTAssertLessThanOrEqual(url.absoluteString.count, 60_000)
         XCTAssertTrue(url.absoluteString.hasPrefix(HomeViewLink.baseURL.absoluteString + "#r="))
         return try HomeViewLink.decode(String(try XCTUnwrap(url.fragment).dropFirst(2)))
@@ -163,6 +153,26 @@ final class HomeViewLinkTests: XCTestCase {
         sample.steps = [Step(text: noise(100_000, seed: 999))]
         XCTAssertTrue(HomeViewLink.canShow(sample))
         XCTAssertEqual(HomeViewLink.url(for: sample), .failure(.tooLong))
+    }
+
+    func testEmbeddedThumbnailDroppedBeforeLinkLengthFailure() throws {
+        var sample = recipe()
+        sample.steps = [Step(text: noise(48_000))]
+        let thumbnail = "data:image/jpeg;base64," + noise(24_000, seed: 123)
+        let full = HomeViewLink.payload(for: sample, image: thumbnail)
+        XCTAssertGreaterThan(HomeViewLink.baseURL.absoluteString.count + 3 + (try HomeViewLink.encode(full)).count, 60_000)
+        let url = try HomeViewLink.url(for: sample, resolvedImage: thumbnail).get()
+        XCTAssertLessThanOrEqual(url.absoluteString.count, 60_000)
+        let decoded = try HomeViewLink.decode(String(try XCTUnwrap(url.fragment).dropFirst(2)))
+        XCTAssertNil(decoded.image)
+        XCTAssertEqual(decoded.method, full.method)
+    }
+
+    func testDataAndHTTPImagesOmittedFromJSONLD() {
+        for image in ["data:image/jpeg;base64,YQ==", "http://example.com/image.jpg", "file:///tmp/image.jpg"] {
+            let payload = HomeViewLink.payload(for: recipe(), image: image)
+            XCTAssertNil(HomeViewLink.jsonLD(for: payload)["image"])
+        }
     }
 
     func testBase64URLHasNoPadding() throws {

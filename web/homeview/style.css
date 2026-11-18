@@ -28,3 +28,5 @@ footer { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--rule
 @media (prefers-color-scheme: dark) {
   :root { --background: #181b17; --text: #f1f2e9; --muted: #b7bdaf; --rule: #3b4236; --accent: #ffb28e; }
 }
+
+figure { margin: 0; }

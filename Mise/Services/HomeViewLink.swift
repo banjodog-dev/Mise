@@ -39,11 +39,11 @@ enum HomeViewLink {
         !recipe.ingredients.isEmpty && recipe.steps.contains { clean($0.text) != nil }
     }
 
-    static func payload(for recipe: Recipe) -> HomeViewPayload {
+    static func payload(for recipe: Recipe, image: String? = nil) -> HomeViewPayload {
         HomeViewPayload(
             title: recipe.title,
             description: clean(recipe.description),
-            image: remoteImage(recipe.imageURL),
+            image: image,
             servings: max(1, recipe.servings),
             source: clean(recipe.sourceURL),
             ingredients: groups(recipe.ingredients, heading: { $0.section }, line: RecipeShare.ingredientLine),
@@ -78,9 +78,9 @@ enum HomeViewLink {
         return payload
     }
 
-    static func url(for recipe: Recipe) -> Result<URL, HomeViewLinkError> {
+    static func url(for recipe: Recipe, resolvedImage: String? = nil) -> Result<URL, HomeViewLinkError> {
         guard canShow(recipe) else { return .failure(.missingContent) }
-        var payload = payload(for: recipe)
+        var payload = payload(for: recipe, image: resolvedImage)
         do {
             // Try full content, then omit description, then image. Never truncate the recipe.
             for attempt in 0...2 {
@@ -98,40 +98,25 @@ enum HomeViewLink {
     static func jsonLD(for payload: HomeViewPayload) -> [String: Any] {
         var result: [String: Any] = [
             "@context": "https://schema.org", "@type": "Recipe", "name": payload.title,
-            "recipeYield": "\(payload.servings) servings", "url": baseURL.absoluteString,
+            "recipeYield": "\(payload.servings) servings",
             "recipeIngredient": payload.ingredients.flatMap(\.lines)
         ]
         if let value = clean(payload.description) { result["description"] = value }
-        if let value = clean(payload.image) { result["image"] = [value] }
-        if let value = clean(payload.source) { result["isBasedOn"] = value }
+        if payload.image?.lowercased().hasPrefix("https://") == true,
+           let value = HomeViewImageResolver.httpsURL(payload.image) { result["image"] = [value.absoluteString] }
         if let value = clean(payload.prepTime) { result["prepTime"] = value }
         if let value = clean(payload.cookTime) { result["cookTime"] = value }
         if let value = clean(payload.totalTime) { result["totalTime"] = value }
         func steps(_ lines: [String]) -> [[String: Any]] {
             lines.map { ["@type": "HowToStep", "text": $0] }
         }
-        if payload.method.contains(where: { clean($0.heading) != nil }) {
-            result["recipeInstructions"] = payload.method.map { group -> [String: Any] in
-                var section: [String: Any] = ["@type": "HowToSection", "itemListElement": steps(group.lines)]
-                if let name = clean(group.heading) { section["name"] = name }
-                return section
-            }
-        } else {
-            result["recipeInstructions"] = steps(payload.method.flatMap(\.lines))
-        }
+        result["recipeInstructions"] = steps(payload.method.flatMap(\.lines))
         return result
     }
 
     private static func clean(_ text: String?) -> String? {
         guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return text
-    }
-
-    private static func remoteImage(_ string: String?) -> String? {
-        guard let string = clean(string), let url = URL(string: string),
-              let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
-              let host = url.host, !host.isEmpty else { return nil }
-        return string
     }
 
     private static func groups<Item>(_ items: [Item], heading: (Item) -> String?, line: (Item) -> String) -> [HomeViewPayload.Group] {

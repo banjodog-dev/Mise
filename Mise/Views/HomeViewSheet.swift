@@ -4,15 +4,10 @@ import MessageUI
 
 struct HomeViewSheet: View {
     let recipe: Recipe
-    private let link: Result<URL, HomeViewLinkError>
+    @State private var link: Result<URL, HomeViewLinkError>?
     @Environment(\.dismiss) private var dismiss
     @State private var showMessages = false
     @State private var showShare = false
-
-    init(recipe: Recipe) {
-        self.recipe = recipe
-        self.link = HomeViewLink.url(for: recipe)
-    }
 
     var body: some View {
         NavigationStack {
@@ -22,6 +17,11 @@ struct HomeViewSheet: View {
                         .font(.system(size: 28, weight: .bold, design: .serif))
                         .foregroundStyle(MiseTheme.textPrimary)
                     switch link {
+                    case nil:
+                        ProgressView("Preparing recipe…")
+                        Button("Open the page") {}
+                            .buttonStyle(PillButtonStyle(isSelected: true))
+                            .disabled(true)
                     case .success(let url):
                         instructions(url: url)
                     case .failure(let error):
@@ -41,6 +41,20 @@ struct HomeViewSheet: View {
             }
         }
         .miseStyle()
+        .task {
+            guard link == nil else { return }
+            guard HomeViewLink.canShow(recipe) else { link = .failure(.missingContent); return }
+            let localURL = recipe.imageAssetURL
+            let remoteURL = recipe.imageURL.flatMap(URL.init(string:))
+            let cacheID = recipe.id
+            let revision = recipe.imageRevision
+            let resolver = HomeViewImageResolver(thumbnailEndpoint: URL(string: "\(ImportService.baseURL)/api/thumbnail")!)
+            let image = await resolver.resolve(storedURL: recipe.imageURL, sourceURL: recipe.sourceURL) {
+                HomeViewThumbnail.make(localURL: localURL, remoteURL: remoteURL, cacheID: cacheID, revision: revision)
+            }
+            guard !Task.isCancelled else { return }
+            link = HomeViewLink.url(for: recipe, resolvedImage: image)
+        }
         .sheet(isPresented: $showMessages) {
             if case .success(let url) = link {
                 HomeViewMessageComposer(body: recipe.title + "\n" + url.absoluteString)
