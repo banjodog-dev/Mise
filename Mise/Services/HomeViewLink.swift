@@ -32,7 +32,7 @@ enum HomeViewLinkError: Error, Equatable {
 }
 
 enum HomeViewLink {
-    static let baseURL = URL(string: "https://mise-recipe.vercel.app/")!
+    static let baseURL = URL(string: "https://mise-homeview.vercel.app/")!
     static let maximumURLLength = 60_000
 
     static func canShow(_ recipe: Recipe) -> Bool {

@@ -10,4 +10,4 @@ const payload = {
 };
 const encoded = deflateRawSync(Buffer.from(JSON.stringify(payload))).toString("base64url");
 assert.deepEqual(JSON.parse(inflateRawSync(Buffer.from(encoded, "base64url"))), payload);
-process.stdout.write(`https://mise-recipe.vercel.app/#r=${encoded}\n`);
+process.stdout.write(`https://mise-homeview.vercel.app/#r=${encoded}\n`);
