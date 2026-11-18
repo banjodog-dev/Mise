@@ -8,6 +8,8 @@ import { createRecipesHandler } from '../api/recipes.js';
 import { createPageHandler } from '../api/page.js';
 
 const sample = () => ({ v: 1, t: 'Crêpes 🥞', s: 4, d: 'Café favourites', i: 'https://example.com/photo.jpg', u: 'https://example.com/recipe', pt: 'PT15M', ct: 'PT1H', tt: 'PT1H15M', g: [{ h: 'Batter', x: ['200 g flour', '2 eggs'] }, { x: ['butter'] }], m: [{ h: 'Mix', x: ['Whisk', 'Rest'] }, { x: ['Cook'] }] });
+const unavailable = async () => { throw new Error('offline'); };
+const stored = value => ({ statusCode: 200, stream: Response.json(value).body });
 const encode = value => deflateRawSync(Buffer.from(JSON.stringify(value))).toString('base64url');
 function response() {
   return { headers: {}, setHeader(key, value) { this.headers[key.toLowerCase()] = value; }, status(code) { this.code = code; return this; }, send(body) { this.body = body; return this; } };
@@ -78,19 +80,19 @@ test('payload decode, content validation, string and expansion bounds', () => {
 
 test('POST contract stores deterministic public blob with required options', async () => {
   const writes = [];
-  const handler = createRecipesHandler(async (...args) => writes.push(args));
+  const handler = createRecipesHandler(async (...args) => writes.push(args), unavailable);
   const first = await handler(request(sample()), response());
   const second = await handler(request(sample()), response());
   assert.equal(first.code, 201);
   assert.equal(first.body, second.body);
   assert.deepEqual(JSON.parse(first.body), { id: recipeID(sample()), url: `${BASE_URL}/r/${recipeID(sample())}` });
   assert.equal(writes[0][0], `r/${recipeID(sample())}.json`);
-  assert.equal(writes[0][1], canonicalJSON(sample()));
-  assert.deepEqual(writes[0][2], { access: 'public', addRandomSuffix: false, allowOverwrite: true, cacheControlMaxAge: 31536000, contentType: 'application/json' });
+  assert.deepEqual(JSON.parse(writes[0][1]), { payload: validatePayload(sample()) });
+  assert.deepEqual(writes[0][2], { access: 'public', addRandomSuffix: false, allowOverwrite: true, cacheControlMaxAge: 60, contentType: 'application/json' });
 });
 
 test('POST rejects methods, oversized bodies, malformed JSON/payload and storage failure', async () => {
-  const handler = createRecipesHandler(async () => { throw new Error('secret must not be returned'); });
+  const handler = createRecipesHandler(async () => { throw new Error('secret must not be returned'); }, unavailable);
   for (const [req, status] of [
     [{ method: 'GET' }, 405],
     [{ ...request(sample()), headers: { 'content-type': 'text/plain' } }, 415],
@@ -105,18 +107,18 @@ test('POST rejects methods, oversized bodies, malformed JSON/payload and storage
     assert.ok(!res.body.includes('secret'));
     assert.equal(res.headers['cache-control'], 'no-store');
   }
-  const raw = Readable.from([Buffer.alloc(65536), Buffer.alloc(65537)]);
+  const raw = Readable.from([Buffer.alloc(MAX_BODY), Buffer.alloc(1)]);
   raw.method = 'POST'; raw.headers = { 'content-type': 'application/json' };
   assert.equal((await handler(raw, response())).code, 413);
 });
 
 test('GET validates ID before storage, renders hit, caches only successful pages', async () => {
   let reads = 0;
-  const handler = createPageHandler(async path => { reads++; assert.equal(path, `r/${recipeID(sample())}.json`); return { url: 'https://blob.example/recipe' }; }, async () => Response.json(sample()));
+  const handler = createPageHandler(async (path, options) => { reads++; assert.equal(path, `r/${recipeID(sample())}.json`); assert.equal(options.useCache, false); return stored(sample()); });
   const id = recipeID(sample());
   const hit = await handler({ method: 'GET', query: { id } }, response());
   assert.equal(hit.code, 200);
-  assert.equal(hit.headers['cache-control'], 'public, s-maxage=31536000, immutable');
+  assert.equal(hit.headers['cache-control'], 'public, max-age=0, must-revalidate');
   assert.ok(hit.body.includes('application/ld+json'));
   const invalid = await handler({ method: 'GET', query: { id: '../invalid' } }, response());
   assert.equal(invalid.code, 404);
@@ -126,20 +128,20 @@ test('GET validates ID before storage, renders hit, caches only successful pages
   const res = await missing({ method: 'GET', query: { id } }, response());
   assert.equal(res.code, 404);
   assert.equal(res.headers['cache-control'], 'no-store');
-  const bad = createPageHandler(async () => ({ url: 'https://blob.example/recipe' }), async () => Response.json({ ...sample(), t: 'Different recipe' }));
+  const bad = createPageHandler(async () => stored({ ...sample(), t: 'Different recipe' }));
   assert.equal((await bad({ method: 'GET', query: { id } }, response())).code, 503);
 });
 
 test('Vercel Web Standard entry point bounds exact raw bytes and renders rewritten URLs', async () => {
   const { webHandler } = await import('../lib/http.js');
-  const post = webHandler(createRecipesHandler(async () => {}));
+  const post = webHandler(createRecipesHandler(async () => {}, unavailable));
   const body = JSON.stringify({ r: encode(sample()) });
   const result = await post.fetch(new Request(`${BASE_URL}/api/recipes`, { method: 'POST', headers: { 'content-type': 'application/json' }, body }));
   assert.equal(result.status, 201);
   assert.equal((await result.json()).url, `${BASE_URL}/r/${recipeID(sample())}`);
   const oversized = await post.fetch(new Request(`${BASE_URL}/api/recipes`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: body + ' '.repeat(MAX_BODY) }));
   assert.equal(oversized.status, 413);
-  const get = webHandler(createPageHandler(async () => ({ url: 'https://blob.example/recipe' }), async () => Response.json(sample())));
+  const get = webHandler(createPageHandler(async () => stored(sample())));
   const page = await get.fetch(new Request(`${BASE_URL}/api/page?id=${recipeID(sample())}`));
   assert.equal(page.status, 200);
   assert.ok((await page.text()).includes('application/ld+json'));

@@ -28,7 +28,7 @@ export function json(res, status, value) {
 }
 
 // Web Standard entry point preserves raw request bytes (including whitespace), so
-// Vercel's automatic JSON body parser cannot bypass the 128 KiB wire limit.
+// Vercel's automatic JSON body parser cannot bypass the wire limit.
 export function webHandler(handler) {
   return {
     async fetch(request) {
