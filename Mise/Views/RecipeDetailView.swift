@@ -34,6 +34,8 @@ struct RecipeDetailView: View {
     @State private var showEdit = false
     @State private var showShare = false
     @State private var showHomeView = false
+    @StateObject private var homeViewPreparation = HomeViewPreparation()
+    @State private var isVisible = false
     @State private var shareItems: [Any] = []
     @State private var addedToList = false
     @State private var addedToPlan = false
@@ -104,7 +106,16 @@ struct RecipeDetailView: View {
             }
 
         }
-        .onAppear { libraryVM.markOpened(id: vm.recipe.id) }
+        .onAppear {
+            isVisible = true
+            libraryVM.markOpened(id: vm.recipe.id)
+        }
+        .onDisappear { isVisible = false }
+        .task(id: HomeViewPreparation.Key(vm.recipe)) {
+            await homeViewPreparation.prepare(vm.recipe)
+        }
+        .homeViewActivity(recipe: vm.recipe, link: homeViewPreparation.result(for: vm.recipe),
+                          isActive: isVisible && !showHomeView && !showEdit && !showShare)
         .onGeometryChange(for: CGFloat.self) { geometry in
             geometry.size.height
         } action: { height in
@@ -144,7 +155,7 @@ struct RecipeDetailView: View {
             ShareActivityView(items: shareItems)
         }
         .sheet(isPresented: $showHomeView) {
-            HomeViewSheet(recipe: vm.recipe)
+            HomeViewSheet(recipe: vm.recipe, preparation: homeViewPreparation)
         }
         .onChange(of: vm.recipe.servings) { _, newValue in
             // Editing the recipe's own serving count rebases the scaler.
