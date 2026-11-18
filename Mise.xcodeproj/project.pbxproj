@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		171BED992FBB267D00C114CE /* ShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 171BED8F2FBB267C00C114CE /* ShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A11000000000000000000012 /* HomeView test resources */ = {isa = PBXBuildFile; fileRef = A11000000000000000000013; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -17,6 +18,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 171BED8E2FBB267C00C114CE;
 			remoteInfo = ShareExtension;
+		};
+		A11000000000000000000001 /* Mise test host proxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 171BED3B2FBB240500C114CE;
+			proxyType = 1;
+			remoteGlobalIDString = 171BED422FBB240500C114CE;
+			remoteInfo = Mise;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -37,6 +45,8 @@
 /* Begin PBXFileReference section */
 		171BED432FBB240500C114CE /* Mise.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Mise.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		171BED8F2FBB267C00C114CE /* ShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A11000000000000000000002 /* MiseTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MiseTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A11000000000000000000013 /* homeview */ = {isa = PBXFileReference; lastKnownFileType = folder; path = web/homeview; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -79,6 +89,11 @@
 			path = Mise;
 			sourceTree = "<group>";
 		};
+		A11000000000000000000003 /* MiseTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = MiseTests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -96,6 +111,12 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A11000000000000000000004 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -103,6 +124,8 @@
 			isa = PBXGroup;
 			children = (
 				171BED452FBB240500C114CE /* Mise */,
+				A11000000000000000000003 /* MiseTests */,
+				A11000000000000000000013 /* homeview */,
 				171BED442FBB240500C114CE /* Products */,
 			);
 			sourceTree = "<group>";
@@ -112,6 +135,7 @@
 			children = (
 				171BED432FBB240500C114CE /* Mise.app */,
 				171BED8F2FBB267C00C114CE /* ShareExtension.appex */,
+				A11000000000000000000002 /* MiseTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -162,6 +186,18 @@
 			productReference = 171BED8F2FBB267C00C114CE /* ShareExtension.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		A11000000000000000000008 /* MiseTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A11000000000000000000009;
+			buildPhases = (A11000000000000000000006, A11000000000000000000004, A11000000000000000000005, );
+			buildRules = ();
+			dependencies = (A11000000000000000000007, );
+			fileSystemSynchronizedGroups = (A11000000000000000000003, );
+			name = MiseTests;
+			productName = MiseTests;
+			productReference = A11000000000000000000002;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -172,6 +208,10 @@
 				LastSwiftUpdateCheck = 2630;
 				LastUpgradeCheck = 2630;
 				TargetAttributes = {
+					A11000000000000000000008 = {
+						CreatedOnToolsVersion = 27.3;
+						TestTargetID = 171BED422FBB240500C114CE;
+					};
 					171BED422FBB240500C114CE = {
 						CreatedOnToolsVersion = 26.3;
 					};
@@ -196,6 +236,7 @@
 			targets = (
 				171BED422FBB240500C114CE /* Mise */,
 				171BED8E2FBB267C00C114CE /* ShareExtension */,
+				A11000000000000000000008 /* MiseTests */,
 			);
 		};
 /* End PBXProject section */
@@ -215,6 +256,12 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A11000000000000000000005 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (A11000000000000000000012, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -232,6 +279,12 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A11000000000000000000006 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -239,6 +292,11 @@
 			isa = PBXTargetDependency;
 			target = 171BED8E2FBB267C00C114CE /* ShareExtension */;
 			targetProxy = 171BED972FBB267D00C114CE /* PBXContainerItemProxy */;
+		};
+		A11000000000000000000007 /* Mise test host */ = {
+			isa = PBXTargetDependency;
+			target = 171BED422FBB240500C114CE;
+			targetProxy = A11000000000000000000001;
 		};
 /* End PBXTargetDependency section */
 
@@ -510,6 +568,34 @@
 			};
 			name = Release;
 		};
+		A11000000000000000000010 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks", );
+				PRODUCT_BUNDLE_IDENTIFIER = com.banjodog.mise.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Mise.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Mise";
+			};
+			name = Debug;
+		};
+		A11000000000000000000011 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks", );
+				PRODUCT_BUNDLE_IDENTIFIER = com.banjodog.mise.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Mise.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Mise";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -537,6 +623,12 @@
 				171BED9B2FBB267D00C114CE /* Debug */,
 				171BED9C2FBB267D00C114CE /* Release */,
 			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A11000000000000000000009 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (A11000000000000000000010, A11000000000000000000011, );
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};

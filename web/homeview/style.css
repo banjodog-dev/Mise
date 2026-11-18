@@ -1,0 +1,30 @@
+:root {
+  color-scheme: light dark;
+  --background: #fbfaf7;
+  --text: #20231e;
+  --muted: #5d6258;
+  --rule: #d9ddd2;
+  --accent: #924020;
+  font: 20px/1.65 system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  background: var(--background);
+  color: var(--text);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main, noscript { display: block; max-width: 42rem; margin: auto; padding: clamp(1.25rem, 5vw, 3rem); }
+main:empty { padding: 0; }
+h1 { font-size: clamp(2rem, 6vw, 3rem); line-height: 1.15; letter-spacing: -.035em; margin: 1.25rem 0; overflow-wrap: anywhere; }
+h2 { font-size: 1.5rem; line-height: 1.25; margin: 2.5rem 0 1rem; padding-top: 1.5rem; border-top: 1px solid var(--rule); }
+h3 { font-size: 1.05rem; margin: 1.75rem 0 .65rem; }
+p { margin: 1rem 0; white-space: pre-line; overflow-wrap: anywhere; }
+.meta { color: var(--muted); }
+ul, ol { padding-left: 1.6rem; margin: .75rem 0 1.5rem; }
+li { padding-left: .3rem; margin: .65rem 0; white-space: pre-line; overflow-wrap: anywhere; }
+li::marker { color: var(--muted); font-weight: 600; }
+.hero { display: block; width: 100%; max-height: 20rem; object-fit: cover; border-radius: .6rem; }
+a { color: var(--accent); text-underline-offset: .2em; }
+a:focus-visible { outline: 3px solid currentColor; outline-offset: 5px; border-radius: 2px; }
+footer { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
+@media (prefers-color-scheme: dark) {
+  :root { --background: #181b17; --text: #f1f2e9; --muted: #b7bdaf; --rule: #3b4236; --accent: #ffb28e; }
+}

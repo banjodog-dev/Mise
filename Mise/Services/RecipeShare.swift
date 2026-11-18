@@ -30,8 +30,7 @@ enum RecipeShare {
                     lines.append("\(section):")
                 }
                 currentSection = ing.section
-                let qty = "\(formatQty(ing.quantity)) \(ing.unit)".trimmingCharacters(in: .whitespaces)
-                lines.append("- \(qty.isEmpty ? ing.name : "\(qty) \(ing.name)")")
+                lines.append("- \(ingredientLine(ing))")
             }
             lines.append("")
         }
@@ -103,7 +102,13 @@ enum RecipeShare {
         return cleaned.isEmpty ? "Recipe" : String(cleaned.prefix(80))
     }
 
-    private static func formatQty(_ q: Double) -> String {
+    nonisolated static func ingredientLine(_ ingredient: Ingredient) -> String {
+        guard ingredient.quantity != 0 else { return ingredient.name }
+        let qty = "\(formatQty(ingredient.quantity)) \(ingredient.unit)".trimmingCharacters(in: .whitespaces)
+        return "\(qty) \(ingredient.name)"
+    }
+
+    nonisolated static func formatQty(_ q: Double) -> String {
         if q.truncatingRemainder(dividingBy: 1) == 0 { return "\(Int(q))" }
         return String(format: "%g", (q * 100).rounded() / 100)
     }

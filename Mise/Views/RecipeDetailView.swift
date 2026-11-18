@@ -33,6 +33,7 @@ struct RecipeDetailView: View {
     @StateObject private var vm: RecipeDetailViewModel
     @State private var showEdit = false
     @State private var showShare = false
+    @State private var showHomeView = false
     @State private var shareItems: [Any] = []
     @State private var addedToList = false
     @State private var addedToPlan = false
@@ -119,7 +120,13 @@ struct RecipeDetailView: View {
                 if let onExpand {
                     Button("Expand Recipe", systemImage: "arrow.up.left.and.arrow.down.right", action: onExpand)
                 }
-                Button("Share", systemImage: "square.and.arrow.up", action: presentShare)
+                Menu {
+                    Button("Share Recipe", systemImage: "square.and.arrow.up", action: presentShare)
+                    Button("Show on HomeView", systemImage: "rectangle.on.rectangle") { showHomeView = true }
+                        .disabled(!HomeViewLink.canShow(vm.recipe))
+                } label: {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
                 Button("Edit", systemImage: "square.and.pencil") { showEdit = true }
                 if let onClose {
                     Button("Close Recipe", systemImage: "xmark", action: onClose)
@@ -135,6 +142,9 @@ struct RecipeDetailView: View {
         }
         .sheet(isPresented: $showShare) {
             ShareActivityView(items: shareItems)
+        }
+        .sheet(isPresented: $showHomeView) {
+            HomeViewSheet(recipe: vm.recipe)
         }
         .onChange(of: vm.recipe.servings) { _, newValue in
             // Editing the recipe's own serving count rebases the scaler.
