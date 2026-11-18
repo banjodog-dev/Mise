@@ -1,29 +1,44 @@
 {
-  "fill" : "system-light",
+  "fill-specializations" : [
+    {
+      "value" : {
+        "solid" : "srgb:0.94118,0.41176,0.09412,1.00000"
+      }
+    },
+    {
+      "appearance" : "dark",
+      "value" : {
+        "solid" : "srgb:0.03529,0.03137,0.03529,1.00000"
+      }
+    }
+  ],
   "groups" : [
     {
-      "blur-material" : 0.5,
       "hidden" : false,
       "layers" : [
         {
-          "image-name" : "mise clear.png",
-          "name" : "mise clear"
+          "glass" : false,
+          "image-name-specializations" : [
+            {
+              "value" : "tangerine.png"
+            },
+            {
+              "appearance" : "dark",
+              "value" : "ember.png"
+            }
+          ],
+          "name" : "artwork"
         }
       ],
-      "lighting" : "individual",
-      "refractivity" : {
-        "depth" : 0,
-        "enabled" : true,
-        "strength" : 0.48515625
-      },
+      "lighting" : "combined",
       "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.6
+        "kind" : "none",
+        "opacity" : 0.5
       },
-      "specular" : true,
+      "specular" : false,
       "translucency" : {
-        "enabled" : true,
-        "value" : 0.2
+        "enabled" : false,
+        "value" : 0.5
       }
     }
   ],
