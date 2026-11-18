@@ -47,7 +47,7 @@ async function bestImage({ thumbnailUrl, recipeTitle }) {
 function isBlockedHost(hostname) {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, ''); // strip IPv6 brackets
   if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return true;
-  if (host === '::1' || host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd')) return true;
+  if (host === '::1' || host.startsWith('fe80:') || (host.includes(':') && (host.startsWith('fc') || host.startsWith('fd')))) return true;
   const v4 = host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
   if (v4) {
     const [a, b] = v4.slice(1).map(Number);

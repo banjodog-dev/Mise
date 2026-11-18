@@ -83,55 +83,59 @@ struct ImportErrorResponse: Decodable {
     var details: [String]?
 }
 
+@MainActor
 final class ImportService {
     // Update this with your deployed Vercel URL
     static let baseURL = ProcessInfo.processInfo.environment["MISE_API_URL"]
         ?? "https://mise-vert.vercel.app"
 
     private let session: URLSession
+    private let renderer: any RecipePageRendering
+    private let allowsRenderedFallback: Bool
 
-    init(session: URLSession = .shared) {
+    init(session: URLSession = .shared, renderer: (any RecipePageRendering)? = nil,
+         allowsRenderedFallback: Bool = !Bundle.main.bundlePath.hasSuffix(".appex")) {
         self.session = session
+        self.renderer = renderer ?? RecipePageRenderer()
+        self.allowsRenderedFallback = allowsRenderedFallback
     }
 
-    func importRecipe(from sourceURL: String) async throws -> (recipe: Recipe, source: String) {
-        guard let url = URL(string: "\(Self.baseURL)/api/import") else {
-            throw ImportError.invalidURL
+    /// Kept separate from image persistence so the extraction ordering is testable.
+    func importResponse(from input: String) async throws -> ImportResponse {
+        guard let source = RecipeURL.normalize(input) else { throw ImportError.invalidURL }
+        do {
+            return try await requestImport(path: "import", body: JSONEncoder().encode(["url": source.absoluteString]))
+        } catch {
+            try Task.checkCancellation()
+            guard allowsRenderedFallback, !RecipeURL.isSocial(source) else { throw error }
+            let page = try await renderer.render(source)
+            return try await requestImport(path: "extract", body: JSONEncoder().encode(page))
         }
+    }
 
+    private func requestImport(path: String, body: Data) async throws -> ImportResponse {
+        let url = URL(string: "\(Self.baseURL)/api/\(path)")!
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 70 // slightly over Vercel's 60s
+        request.timeoutInterval = 70
+        request.httpBody = body
+        let data: Data, response: URLResponse
+        do { (data, response) = try await session.data(for: request) }
+        catch { throw ImportError.networkError(error) }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let message = (try? JSONDecoder().decode(ImportErrorResponse.self, from: data))?.error ?? "Unknown error"
+        if status == 422 { throw ImportError.noRecipeFound(message) }
+        guard (200..<300).contains(status) else { throw ImportError.serverError(status, message) }
+        let result: ImportResponse
+        do { result = try JSONDecoder().decode(ImportResponse.self, from: data) }
+        catch { throw ImportError.decodingError(error) }
+        guard result.recipe.isUsable else { throw ImportError.noRecipeFound("The page returned an incomplete recipe.") }
+        return result
+    }
 
-        let body = ["url": sourceURL]
-        request.httpBody = try? JSONEncoder().encode(body)
-
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch {
-            throw ImportError.networkError(error)
-        }
-
-        let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
-
-        if statusCode == 422 {
-            let errorBody = (try? JSONDecoder().decode(ImportErrorResponse.self, from: data))
-            throw ImportError.noRecipeFound(errorBody?.error ?? "Unknown")
-        }
-
-        guard (200..<300).contains(statusCode) else {
-            let message = String(data: data, encoding: .utf8) ?? "Unknown error"
-            throw ImportError.serverError(statusCode, message)
-        }
-
-        let importResponse: ImportResponse
-        do {
-            importResponse = try JSONDecoder().decode(ImportResponse.self, from: data)
-        } catch {
-            throw ImportError.decodingError(error)
-        }
+    func importRecipe(from sourceURL: String) async throws -> (recipe: Recipe, source: String) {
+        let importResponse = try await importResponse(from: sourceURL)
 
         var recipe = importResponse.recipe.toRecipe()
 
@@ -409,6 +413,12 @@ final class ImportService {
 
 // MARK: - Convert ImportedRecipe → Recipe
 private extension ImportedRecipe {
+    var isUsable: Bool {
+        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        ingredients.contains { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } &&
+        steps.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
     func toRecipe() -> Recipe {
         let macros: MacroSummary? = macrosPerServing.map {
             MacroSummary(

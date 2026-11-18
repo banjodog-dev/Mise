@@ -212,7 +212,8 @@ struct ShareImportView: View {
             editedTags = importedRecipe.tags
             state = .success(importedRecipe)
         } catch {
-            state = .failure(error.localizedDescription)
+            let hint = RecipeURL.normalize(sourceURL).map { RecipeURL.isSocial($0) ? "" : " Try pasting this link in the Mise app." } ?? ""
+            state = .failure(error.localizedDescription + hint)
         }
     }
 

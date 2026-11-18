@@ -82,10 +82,10 @@ async function claudeExtractRecipe(text) {
     },
     body: JSON.stringify({
       model: MODEL,
-      max_tokens: 2048,
+      max_tokens: 4096,
       system: SYSTEM_PROMPT,
       messages: [
-        { role: 'user', content: `Extract the recipe from this text:\n\n${text.slice(0, 8000)}` },
+        { role: 'user', content: `Extract the recipe from this text:\n\n${text.slice(0, 24000)}` },
       ],
     }),
     signal: AbortSignal.timeout(30000),
@@ -102,6 +102,7 @@ async function claudeExtractRecipe(text) {
 
   const parsed = JSON.parse(extractJSON(content));
   if (parsed.error) throw new Error(`Claude: ${parsed.error}`);
+  if (!require('./recipe-parser').usableRecipe(parsed)) throw new Error('No usable recipe in extraction');
   parsed.tags = normalizeTags(parsed.tags);
   return parsed;
 }

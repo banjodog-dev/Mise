@@ -16,8 +16,8 @@ final class RecipeImportViewModel: ObservableObject {
 
     private let importService: ImportService
 
-    init(importService: ImportService = ImportService()) {
-        self.importService = importService
+    init(importService: ImportService? = nil) {
+        self.importService = importService ?? ImportService()
     }
 
     var isImporting: Bool {
@@ -28,10 +28,15 @@ final class RecipeImportViewModel: ObservableObject {
     func importRecipe() async {
         let trimmed = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        guard let url = RecipeURL.normalize(trimmed) else {
+            state = .failure("Paste a recipe website link starting with http:// or https://.")
+            return
+        }
+        urlText = url.absoluteString
 
         state = .importing
         do {
-            let (recipe, source) = try await importService.importRecipe(from: trimmed)
+            let (recipe, source) = try await importService.importRecipe(from: url.absoluteString)
             state = .success(recipe, source)
         } catch {
             state = .failure(error.localizedDescription)

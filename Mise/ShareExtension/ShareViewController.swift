@@ -26,30 +26,33 @@ final class ShareViewController: UIViewController {
     // MARK: - URL extraction
 
     private func extractSupportedURL(completion: @escaping (String?) -> Void) {
-        guard let extensionItem = extensionContext?.inputItems.first as? NSExtensionItem,
-              let attachments = extensionItem.attachments else {
-            completion(nil)
-            return
-        }
-
-        for provider in attachments {
-            if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-                provider.loadItem(forTypeIdentifier: UTType.url.identifier) { item, _ in
-                    if let url = item as? URL, Self.isSupported(url) {
+        let items = extensionContext?.inputItems.compactMap { $0 as? NSExtensionItem } ?? []
+        let providers = items.flatMap { $0.attachments ?? [] }
+        // Try every provider and text representation; a non-web attachment must
+        // not hide a later URL from the same share operation.
+        Task { @MainActor in
+            for provider in providers {
+                for type in [UTType.url.identifier, UTType.plainText.identifier, UTType.text.identifier] {
+                    guard provider.hasItemConformingToTypeIdentifier(type) else { continue }
+                    let item: NSSecureCoding? = await withCheckedContinuation { continuation in
+                        provider.loadItem(forTypeIdentifier: type) { item, _ in continuation.resume(returning: item) }
+                    }
+                    let value = (item as? URL)?.absoluteString ?? (item as? String)
+                        ?? (item as? Data).flatMap { String(data: $0, encoding: .utf8) }
+                    if let value, let url = RecipeURL.normalize(value) {
                         completion(url.absoluteString)
-                    } else {
-                        completion(nil)
+                        return
                     }
                 }
-                return
             }
+            for item in items {
+                if let text = item.attributedContentText?.string, let url = RecipeURL.normalize(text) {
+                    completion(url.absoluteString)
+                    return
+                }
+            }
+            completion(nil)
         }
-        completion(nil)
-    }
-
-    private static func isSupported(_ url: URL) -> Bool {
-        guard let scheme = url.scheme?.lowercased() else { return false }
-        return scheme == "http" || scheme == "https"
     }
 
     // MARK: - Present SwiftUI import UI

@@ -69,6 +69,8 @@
 				Models/Recipe.swift,
 				Services/CloudKitService.swift,
 				Services/ImportService.swift,
+				Services/RecipeURL.swift,
+				Services/RenderedRecipePage.swift,
 				Services/NutritionService.swift,
 				ShareExtension/PrivacyInfo.xcprivacy,
 				ShareExtension/ShareImportView.swift,
