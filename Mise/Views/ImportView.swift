@@ -61,7 +61,7 @@ struct ImportView: View {
 
                 case .importing:
                     VStack(spacing: 8) {
-                        Text("Analysing post…")
+                        Text("Finding recipe…")
                             .foregroundStyle(.secondary)
                         Text("This can take up to 60 seconds for video posts.")
                             .font(.caption)

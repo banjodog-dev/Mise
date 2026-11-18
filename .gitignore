@@ -22,3 +22,6 @@ node_modules/
 
 # Claude Code — personal/local settings
 **/.claude/settings.local.json
+
+# Isolated import worktree builds
+.build-dd/
