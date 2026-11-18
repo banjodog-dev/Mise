@@ -20,6 +20,7 @@ struct LibraryView: View {
     @State private var didPreselect = false
     @State private var didOpenFirstRecipe = false
 
+    @State private var homeViewRecipe: Recipe?
     @State private var showImport = false
     @State private var showNewRecipe = false
     @State private var showManageCategories = false
@@ -78,6 +79,7 @@ struct LibraryView: View {
                 CategoriesView()
             }
             .sheet(isPresented: $showSearch) { searchSheet }
+            .sheet(item: $homeViewRecipe) { recipe in HomeViewSheet(recipe: recipe) }
             .alert("Error", isPresented: Binding(
                 get: { libraryVM.error != nil },
                 set: { if !$0 { libraryVM.error = nil } }
@@ -587,6 +589,8 @@ struct LibraryView: View {
 
     @ViewBuilder
     private func recipeContextMenu(for recipe: Recipe) -> some View {
+        Button("Show on HomeView", systemImage: "rectangle.on.rectangle") { homeViewRecipe = recipe }
+            .disabled(!HomeViewLink.canShow(recipe))
         Menu {
             Button {
                 setCategory(nil, for: recipe)
