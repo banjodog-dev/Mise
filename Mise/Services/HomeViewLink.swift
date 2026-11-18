@@ -95,6 +95,10 @@ enum HomeViewLink {
         }
     }
 
+    static func shortURL(for recipe: Recipe, resolvedImage: String? = nil) async -> Result<URL, HomeViewLinkError> {
+        await HomeViewPageService.shared.shortURL(for: recipe, resolvedImage: resolvedImage)
+    }
+
     static func jsonLD(for payload: HomeViewPayload) -> [String: Any] {
         var result: [String: Any] = [
             "@context": "https://schema.org", "@type": "Recipe", "name": payload.title,

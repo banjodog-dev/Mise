@@ -4,10 +4,19 @@ import MessageUI
 
 struct HomeViewSheet: View {
     let recipe: Recipe
-    @State private var link: Result<URL, HomeViewLinkError>?
+    @StateObject private var preparation: HomeViewPreparation
+    private let preparesPage: Bool
+    @State private var isVisible = false
+    private var link: Result<URL, HomeViewLinkError>? { preparation.result(for: recipe) }
     @Environment(\.dismiss) private var dismiss
     @State private var showMessages = false
     @State private var showShare = false
+
+    init(recipe: Recipe, preparation: HomeViewPreparation? = nil) {
+        self.recipe = recipe
+        preparesPage = preparation == nil
+        _preparation = StateObject(wrappedValue: preparation ?? HomeViewPreparation())
+    }
 
     var body: some View {
         NavigationStack {
@@ -41,20 +50,12 @@ struct HomeViewSheet: View {
             }
         }
         .miseStyle()
-        .task {
-            guard link == nil else { return }
-            guard HomeViewLink.canShow(recipe) else { link = .failure(.missingContent); return }
-            let localURL = recipe.imageAssetURL
-            let remoteURL = recipe.imageURL.flatMap(URL.init(string:))
-            let cacheID = recipe.id
-            let revision = recipe.imageRevision
-            let resolver = HomeViewImageResolver(thumbnailEndpoint: URL(string: "\(ImportService.baseURL)/api/thumbnail")!)
-            let image = await resolver.resolve(storedURL: recipe.imageURL, sourceURL: recipe.sourceURL) {
-                HomeViewThumbnail.make(localURL: localURL, remoteURL: remoteURL, cacheID: cacheID, revision: revision)
-            }
-            guard !Task.isCancelled else { return }
-            link = HomeViewLink.url(for: recipe, resolvedImage: image)
+        .task(id: HomeViewPreparation.Key(recipe)) {
+            if preparesPage { await preparation.prepare(recipe) }
         }
+        .onAppear { isVisible = true }
+        .onDisappear { isVisible = false }
+        .homeViewActivity(recipe: recipe, link: link, isActive: isVisible && !showMessages && !showShare)
         .sheet(isPresented: $showMessages) {
             if case .success(let url) = link {
                 HomeViewMessageComposer(body: recipe.title + "\n" + url.absoluteString)
@@ -67,8 +68,8 @@ struct HomeViewSheet: View {
 
     private func instructions(url: URL) -> some View {
         VStack(alignment: .leading, spacing: 24) {
-            instruction(1, "Tap Open the page. The recipe opens in Safari on this iPhone. Leave it open.")
-            instruction(2, "On HomeView, open Safari and tap the tabs button. Pick the recipe under this iPhone.")
+            instruction(1, "Hold this iPhone near HomeView to hand off the recipe. You can also tap Open the page to open it in Safari.")
+            instruction(2, "If needed, open Safari on HomeView and pick the recipe under this iPhone in the tabs view.")
             instruction(3, "Tap the recipe button on the page, then Start Cooking.")
             Text("Needs Safari on in iCloud on this iPhone, and HomeView signed in to the same Apple Account. Not showing up? Text it to yourself and open the message on HomeView.")
                 .font(.footnote)
