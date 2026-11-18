@@ -1,7 +1,6 @@
 "use strict";
 
 const container = document.getElementById("recipe");
-let revision = 0;
 const present = value => typeof value === "string" && value.trim().length > 0;
 const remoteURL = value => {
   try {
@@ -9,6 +8,14 @@ const remoteURL = value => {
     return ["http:", "https:"].includes(url.protocol) ? url.href : null;
   } catch { return null; }
 };
+
+// Data thumbnails are visible only; Safari recipe metadata gets HTTPS URLs.
+const secureImageURL = value => {
+  const url = remoteURL(value);
+  return url?.startsWith("https:") ? url : null;
+};
+const visibleImageURL = value => secureImageURL(value)
+  || (typeof value === "string" && value.length <= 24 * 1024 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value) ? value : null);
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -35,16 +42,14 @@ function jsonLD(payload) {
   const steps = lines => lines.map(text => ({ "@type": "HowToStep", text }));
   const recipe = {
     "@context": "https://schema.org", "@type": "Recipe", name: payload.t,
-    recipeYield: `${payload.s} servings`, url: location.href.split("#")[0],
+    recipeYield: `${payload.s} servings`,
     recipeIngredient: payload.g.flatMap(group => group.x),
-    recipeInstructions: payload.m.some(group => present(group.h))
-      ? payload.m.map(group => ({ "@type": "HowToSection", ...(present(group.h) ? { name: group.h } : {}), itemListElement: steps(group.x) }))
-      : steps(payload.m.flatMap(group => group.x))
+    recipeInstructions: steps(payload.m.flatMap(group => group.x))
   };
-  for (const [key, target] of [["d", "description"], ["u", "isBasedOn"], ["pt", "prepTime"], ["ct", "cookTime"], ["tt", "totalTime"]]) {
+  for (const [key, target] of [["d", "description"], ["pt", "prepTime"], ["ct", "cookTime"], ["tt", "totalTime"]]) {
     if (present(payload[key])) recipe[target] = payload[key];
   }
-  if (present(payload.i)) recipe.image = [payload.i];
+  if (secureImageURL(payload.i)) recipe.image = [secureImageURL(payload.i)];
   return recipe;
 }
 
@@ -56,13 +61,15 @@ function duration(value) {
 
 function render(payload) {
   const article = element("article");
-  if (present(payload.i) && remoteURL(payload.i)) {
+  if (visibleImageURL(payload.i)) {
+    const figure = element("figure");
     const image = element("img", undefined, "hero");
-    image.src = payload.i;
-    image.alt = payload.t;
-    image.loading = "lazy";
+    image.addEventListener("error", () => figure.remove(), { once: true });
     image.referrerPolicy = "no-referrer";
-    article.append(image);
+    image.src = visibleImageURL(payload.i);
+    image.alt = payload.t;
+    figure.append(image);
+    article.append(figure);
   }
   article.append(element("h1", payload.t));
   if (present(payload.d)) article.append(element("p", payload.d));
@@ -96,10 +103,15 @@ function render(payload) {
   data.id = "recipe-data";
   data.textContent = JSON.stringify(jsonLD(payload));
   document.head.append(data);
+  if (secureImageURL(payload.i)) {
+    const meta = element("meta");
+    meta.setAttribute("property", "og:image");
+    meta.content = secureImageURL(payload.i);
+    document.head.append(meta);
+  }
 }
 
-async function loadRecipe() {
-  const current = ++revision;
+function loadRecipe() {
   document.getElementById("recipe-data")?.remove();
   container.replaceChildren();
   document.title = "Recipe from Mise";
@@ -108,19 +120,17 @@ async function loadRecipe() {
     return;
   }
   try {
-    const match = /^#r=([A-Za-z0-9_-]+)$/.exec(location.hash);
+    const match = /^#(r|j)=([A-Za-z0-9_-]+)$/.exec(location.hash);
     if (!match || location.href.length > 60000) throw Error("Invalid link");
-    const base64 = match[1].replace(/-/g, "+").replace(/_/g, "/");
+    const base64 = match[2].replace(/-/g, "+").replace(/_/g, "/");
     const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0));
-    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-    const text = await new Response(stream).text();
-    const payload = validate(JSON.parse(text));
-    // An earlier decompression must never replace a more recent hash.
-    if (current === revision) render(payload);
+    const decoded = match[1] === "r" ? inflateRaw(bytes) : bytes;
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(decoded);
+    render(validate(JSON.parse(text)));
   } catch {
-    if (current === revision) container.replaceChildren(element("p", "This link looks incomplete. Send it again from Mise."));
+    container.replaceChildren(element("p", "This link looks incomplete. Send it again from Mise."));
   }
 }
 
-addEventListener("hashchange", loadRecipe);
+addEventListener("hashchange", () => location.reload());
 loadRecipe();

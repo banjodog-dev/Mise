@@ -36,6 +36,16 @@ nonisolated final class RecipeImageCache: @unchecked Sendable {
         return key.flatMap { image(forKey: $0) }
     }
 
+    /// Reuse any displayed size when exporting a small HomeView thumbnail.
+    func image(cacheID: String, url: URL, revision: String?) -> UIImage? {
+        let prefix = "\(cacheID)|\(url.absoluteString)|"
+        let suffix = "|\(revision ?? "")"
+        lookupLock.lock()
+        let keys = latestKey.filter { $0.key.hasPrefix(prefix) && $0.key.hasSuffix(suffix) }.map(\.value)
+        lookupLock.unlock()
+        return keys.lazy.compactMap { self.image(forKey: $0) }.first
+    }
+
     func remember(key: String, cacheID: String, url: URL, pixelSize: CGFloat, revision: String?) {
         let id = Self.lookupID(cacheID: cacheID, url: url, pixelSize: pixelSize, revision: revision)
         lookupLock.lock()
