@@ -171,6 +171,7 @@ private struct MiseEnPlacePage: View {
 // MARK: - Ingredient checklist (shared by the mise-en-place page and the sheet)
 
 struct IngredientChecklist: View {
+    @AppStorage("unitSystem") private var unitSystem: UnitSystem = .us
     let recipe: Recipe
     @Binding var checked: Set<String>
     var ingredientIDs: Set<String>? = nil
@@ -223,6 +224,8 @@ struct IngredientChecklist: View {
                 Text(amount)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(MiseTheme.textSecondary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             Text(ing.name)
                 .font(.subheadline)
@@ -240,14 +243,7 @@ struct IngredientChecklist: View {
     }
 
     private func amountText(_ ing: Ingredient) -> String {
-        var s = ""
-        if ing.quantity > 0 {
-            s = ing.quantity.truncatingRemainder(dividingBy: 1) == 0
-                ? "\(Int(ing.quantity))"
-                : String(format: "%.1f", ing.quantity)
-        }
-        if !ing.unit.isEmpty { s += s.isEmpty ? ing.unit : " \(ing.unit)" }
-        return s
+        QuantityFormatter.amount(quantity: ing.quantity, unit: ing.unit, system: unitSystem)
     }
 }
 
