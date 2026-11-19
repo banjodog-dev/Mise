@@ -59,12 +59,6 @@ nonisolated enum QuantityFormatter {
         }
     }
 
-    /// "1¼ cups all-purpose flour"; just the name when there's no amount.
-    static func line(for ingredient: Ingredient, system: UnitSystem = .us) -> String {
-        let text = amount(quantity: ingredient.quantity, unit: ingredient.unit, system: system)
-        return text.isEmpty ? ingredient.name : "\(text) \(ingredient.name)"
-    }
-
     // MARK: - Fractions
 
     private static let fractions: [(value: Double, glyph: String)] = [

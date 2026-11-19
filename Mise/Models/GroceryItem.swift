@@ -58,18 +58,14 @@ struct GroceryItem: Identifiable, Codable, Equatable {
         self.createdAt = createdAt
     }
 
-    /// The name with its amount in parens — e.g. "onion (3 cups)" — for display
-    /// and sharing. Falls back to the bare name when there's no quantity (manual
-    /// adds, or items created before structured quantities existed).
+    /// The name with its amount in parens — e.g. "onion (3 cups)", "milk (½ cup)"
+    /// — for display and sharing. Always US units. Falls back to the bare name
+    /// when there's no quantity (manual adds, or items created before
+    /// structured quantities existed).
     var displayText: String {
         guard let quantity, quantity > 0 else { return name }
-        let amount = quantity.truncatingRemainder(dividingBy: 1) == 0
-            ? "\(Int(quantity))"
-            : String(format: "%.1f", quantity)
-        if let unit, !unit.isEmpty {
-            return "\(name) (\(amount) \(unit))"
-        }
-        return "\(name) (\(amount))"
+        let amount = QuantityFormatter.amount(quantity: quantity, unit: unit ?? "", system: .us)
+        return amount.isEmpty ? name : "\(name) (\(amount))"
     }
 
     // MARK: - CKRecord serialisation
