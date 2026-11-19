@@ -28,7 +28,7 @@ final class HomeViewLinkTests: XCTestCase {
         XCTAssertEqual(payload.ingredients, [
             .init(heading: "Batter", lines: ["200 g flour", "2 eggs"]),
             .init(heading: nil, lines: ["salt"]),
-            .init(heading: "Batter", lines: ["0.33 tsp sugar"])
+            .init(heading: "Batter", lines: ["⅓ tsp sugar"])
         ])
         XCTAssertEqual(payload.method, [
             .init(heading: "Batter", lines: ["Whisk 🥣", "Rest"]),

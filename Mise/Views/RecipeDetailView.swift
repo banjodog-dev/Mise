@@ -26,6 +26,7 @@ func groupBySection<Item>(
 struct RecipeDetailView: View {
 
     @EnvironmentObject private var foldModel: FoldModel
+    @AppStorage("unitSystem") private var unitSystem: UnitSystem = .us
     @Environment(\.layoutDirection) private var layoutDirection
     @EnvironmentObject var libraryVM: RecipeLibraryViewModel
     @EnvironmentObject var groceryVM: GroceryViewModel
@@ -612,6 +613,7 @@ struct RecipeDetailView: View {
 
             if !vm.recipe.ingredients.isEmpty {
                 servingsScaler
+                unitToggle
             }
 
             VStack(spacing: 16) {
@@ -619,6 +621,22 @@ struct RecipeDetailView: View {
                     ingredientGroupCard(group)
                 }
             }
+        }
+    }
+
+    // MARK: - Unit system
+
+    private var unitToggle: some View {
+        HStack {
+            Spacer()
+            Picker("Units", selection: $unitSystem) {
+                ForEach(UnitSystem.allCases) { system in
+                    Text(system.label).tag(system)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 150)
         }
     }
 
@@ -695,9 +713,11 @@ struct RecipeDetailView: View {
             }
             ForEach(group.items) { ing in
                 HStack {
-                    Text("\(formatQty(ing.quantity)) \(ing.unit)")
+                    Text(QuantityFormatter.amount(quantity: ing.quantity, unit: ing.unit, system: unitSystem))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(MiseTheme.textSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .frame(width: 80, alignment: .leading)
                     Text(ing.name)
                         .font(.subheadline)
@@ -767,11 +787,5 @@ struct RecipeDetailView: View {
                 }
             }
         }
-    }
-
-    private func formatQty(_ q: Double) -> String {
-        if q.truncatingRemainder(dividingBy: 1) == 0 { return "\(Int(q))" }
-        // Round scaled amounts to 2 decimals, then drop trailing zeros.
-        return String(format: "%g", (q * 100).rounded() / 100)
     }
 }
