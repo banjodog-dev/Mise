@@ -122,7 +122,7 @@ struct ImportView: View {
             .miseAdaptiveToolbar()
             .miseToolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    MiseToolbarButton(title: "Cancel", systemImage: "xmark") { dismiss() }
                 }
             }
             .sheet(item: $importedRecipe) { recipe in

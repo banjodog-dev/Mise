@@ -128,10 +128,10 @@ struct RecipeEditView: View {
             .miseAdaptiveToolbar()
             .miseToolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    MiseToolbarButton(title: "Cancel", systemImage: "xmark") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
+                    MiseToolbarButton(title: "Save", systemImage: "checkmark") {
                         var toSave = recipe
                         if let picked = pickedImageURL {
                             toSave.imageAssetURL = picked
