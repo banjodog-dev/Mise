@@ -4,6 +4,23 @@ import WebKit
 
 @MainActor
 final class RecipeImportTests: XCTestCase {
+    func testClipboardWebLinks() {
+        let cases = [
+            "  https://example.com/soup\n": "https://example.com/soup",
+            "Try this (http://example.com/pie).": "http://example.com/pie",
+            "From example.com: https://example.com/cake?a=1&b=2": "https://example.com/cake?a=1&b=2",
+            "https://example.com/one https://example.com/two": "https://example.com/one"
+        ]
+        for (input, expected) in cases {
+            XCTAssertEqual(RecipeURL.normalize(input, allowBareDomain: false)?.absoluteString, expected, input)
+        }
+        for input in ["", "just a recipe", "example.com", "https://", "https:///path",
+                      "ftp://www.example.com", "file:///recipe.txt", "mailto:chef@example.com",
+                      "custom+https://example.com", "https://user:password@example.com"] {
+            XCTAssertNil(RecipeURL.normalize(input, allowBareDomain: false), input)
+        }
+    }
+
     func testURLNormalization() {
         let cases = [
             "  https://example.com/recipe\n": "https://example.com/recipe",

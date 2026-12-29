@@ -1,11 +1,24 @@
 import SwiftUI
+import UIKit
 
 struct ImportView: View {
 
     @EnvironmentObject var libraryVM: RecipeLibraryViewModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var vm = RecipeImportViewModel()
     @State private var importedRecipe: Recipe?
+    @State private var copiedLink: CopiedLink?
+
+    private enum CopiedLink { case url, text }
+
+    private var urlFieldIsEmpty: Bool {
+        vm.urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var shouldCheckClipboard: Bool {
+        scenePhase == .active && importedRecipe == nil && urlFieldIsEmpty
+    }
 
     var body: some View {
         NavigationStack {
@@ -23,12 +36,18 @@ struct ImportView: View {
                             .background(Color(.secondarySystemBackground))
                             .clipShape(RoundedRectangle(cornerRadius: 10))
 
-                        if !vm.urlText.isEmpty {
+                        if urlFieldIsEmpty {
+                            pasteButton.labelStyle(.iconOnly)
+                        } else {
                             Button { vm.urlText = "" } label: {
                                 Image(systemName: "xmark.circle.fill")
                                     .foregroundStyle(.secondary)
                             }
                         }
+                    }
+                    .task(id: shouldCheckClipboard) {
+                        copiedLink = nil
+                        if shouldCheckClipboard { await checkClipboard() }
                     }
                 }
 
@@ -52,7 +71,7 @@ struct ImportView: View {
                     .foregroundStyle(.white)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
-                .disabled(vm.urlText.isEmpty || vm.isImporting)
+                .disabled(urlFieldIsEmpty || vm.isImporting)
 
                 // State feedback
                 switch vm.state {
@@ -99,7 +118,8 @@ struct ImportView: View {
             .padding()
             .navigationTitle("Import Recipe")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
+            .miseAdaptiveToolbar()
+            .miseToolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
@@ -113,6 +133,39 @@ struct ImportView: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private var pasteButton: some View {
+        switch copiedLink {
+        case .url:
+            PasteButton(payloadType: URL.self) { urls in
+                if let url = urls.first { pasteLink(url.absoluteString) }
+            }
+        case .text:
+            PasteButton(payloadType: String.self) { strings in
+                if let text = strings.first { pasteLink(text) }
+            }
+        case nil:
+            EmptyView()
+        }
+    }
+
+    private func checkClipboard() async {
+        // Even detectedValues can prompt for paste permission. Only inspect
+        // metadata until the system paste button delivers the content.
+        let pasteboard = UIPasteboard.general
+        if pasteboard.hasURLs {
+            copiedLink = .url
+        } else if let matches = try? await pasteboard.detectedPatterns(for: [\.probableWebURL, \.links]),
+                  !matches.isEmpty, !Task.isCancelled {
+            copiedLink = .text
+        }
+    }
+
+    private func pasteLink(_ text: String) {
+        guard urlFieldIsEmpty, let url = RecipeURL.normalize(text, allowBareDomain: false) else { return }
+        vm.urlText = url.absoluteString
     }
 
     private func sourceName(_ source: String) -> String {

@@ -12,6 +12,37 @@ final class QuantityFormatterTests: XCTestCase {
 
     // MARK: - Fractions
 
+    func testParseTypedQuantities() throws {
+        let cases: [(String, Double)] = [
+            ("", 0), ("  \n", 0), ("0", 0), ("2", 2), (" 0.33 ", 0.33),
+            (".5", 0.5), ("1,5", 1.5), ("1/3", 1.0 / 3), ("⅓", 1.0 / 3),
+            ("1 1/2", 1.5), ("1½", 1.5), ("1 ½", 1.5), ("1 3 / 4", 1.75),
+            ("5/4", 1.25), ("2 1/7", 2 + 1.0 / 7)
+        ]
+        for (input, expected) in cases {
+            let value = try XCTUnwrap(QuantityFormatter.parseQuantity(input), input)
+            XCTAssertEqual(value, expected, accuracy: 1e-12, input)
+        }
+    }
+
+    func testDisplayedQuantitiesCanBeEdited() throws {
+        XCTAssertEqual(QuantityFormatter.fractionString(0), "")
+        XCTAssertEqual(QuantityFormatter.fractionString(1), "1")
+        for glyph in ["⅛", "⅙", "⅕", "¼", "⅓", "⅜", "½", "⅝", "⅔", "¾", "⅚", "⅞"] {
+            for text in [glyph, "1" + glyph] {
+                let value = try XCTUnwrap(QuantityFormatter.parseQuantity(text), text)
+                XCTAssertEqual(QuantityFormatter.fractionString(value), text)
+            }
+        }
+    }
+
+    func testRejectsInvalidOrIncompleteQuantities() {
+        for input in ["1/", "/3", "1//2", "1/2/3", "1/0", "1 2/0", "1 2 3/4",
+                      "½½", "1.5½", "-2", "-1/2", "1/-2", "1..2", ".", "NaN", "inf", "2 cups"] {
+            XCTAssertNil(QuantityFormatter.parseQuantity(input), input)
+        }
+    }
+
     func testFractionSnapping() {
         XCTAssertEqual(QuantityFormatter.fractionString(0.5), "½")
         XCTAssertEqual(QuantityFormatter.fractionString(0.33), "⅓")

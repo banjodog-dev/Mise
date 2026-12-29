@@ -69,6 +69,42 @@ nonisolated enum QuantityFormatter {
 
     private static let fractionTolerance = 0.02
 
+    /// Accept the displayed glyphs as well as typed fractions and decimals.
+    /// Keep the exact input value here – snapping is only for display.
+    static func parseQuantity(_ input: String) -> Double? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { return 0 }
+
+        func integer(_ digits: some StringProtocol) -> Double? {
+            guard digits.allSatisfy(\.isNumber), let value = Int(digits) else { return nil }
+            return Double(value)
+        }
+
+        if let fraction = fractions.first(where: { text.hasSuffix($0.glyph) }) {
+            let prefix = text.dropLast().trimmingCharacters(in: .whitespaces)
+            if prefix.isEmpty { return fraction.value }
+            guard let whole = integer(prefix) else { return nil }
+            return whole + fraction.value
+        }
+
+        let parts = text.split(separator: "/", omittingEmptySubsequences: false)
+        if parts.count == 2 {
+            let left = parts[0].split(whereSeparator: \.isWhitespace)
+            let right = parts[1].trimmingCharacters(in: .whitespaces)
+            guard left.count <= 2, let last = left.last, let numerator = integer(last),
+                  let denominator = integer(right), denominator > 0 else { return nil }
+            let fraction = numerator / denominator
+            if left.count == 1 { return fraction }
+            guard let whole = integer(left[0]) else { return nil }
+            return whole + fraction
+        }
+
+        let decimal = text.replacingOccurrences(of: ",", with: ".")
+        guard decimal.allSatisfy({ $0.isNumber || $0 == "." }),
+              let value = Double(decimal), value.isFinite else { return nil }
+        return value
+    }
+
     /// Snaps to the nearest common fraction ("1¼", "⅓", "4½"), otherwise a
     /// tidy decimal with at most two places. Empty if it rounds to nothing.
     static func fractionString(_ value: Double) -> String {

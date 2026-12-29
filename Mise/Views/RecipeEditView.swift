@@ -121,7 +121,8 @@ struct RecipeEditView: View {
             }
             .navigationTitle(recipe.title.isEmpty ? "New Recipe" : recipe.title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
+            .miseAdaptiveToolbar()
+            .miseToolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
@@ -138,6 +139,8 @@ struct RecipeEditView: View {
                     }
                     .disabled(recipe.title.isEmpty)
                 }
+            }
+            .toolbar {
                 ToolbarItem(placement: .keyboard) {
                     EditButton()
                 }
@@ -237,12 +240,34 @@ struct RecipeEditView: View {
 
 private struct IngredientRow: View {
     @Binding var ingredient: Ingredient
+    @State private var quantityDraft: String?
+    @FocusState private var editingQuantity: Bool
+
+    // Keep the user's spelling until focus leaves, but update the recipe on
+    // every valid edit so Save also works with the keyboard still open.
+    private var quantityText: Binding<String> {
+        Binding(
+            get: { quantityDraft ?? QuantityFormatter.fractionString(ingredient.quantity) },
+            set: { text in
+                quantityDraft = text
+                if let value = QuantityFormatter.parseQuantity(text) {
+                    ingredient.quantity = value
+                }
+            }
+        )
+    }
 
     var body: some View {
         HStack(spacing: 8) {
-            TextField("Qty", value: $ingredient.quantity, format: .number)
-                .keyboardType(.decimalPad)
-                .frame(width: 50)
+            TextField("Qty", text: quantityText)
+                .keyboardType(.numbersAndPunctuation)
+                .autocorrectionDisabled()
+                .focused($editingQuantity)
+                .onSubmit { quantityDraft = nil }
+                .onChange(of: editingQuantity) { _, focused in
+                    if !focused { quantityDraft = nil }
+                }
+                .frame(width: 60)
             TextField("Unit", text: $ingredient.unit)
                 .frame(width: 60)
             TextField("Name", text: $ingredient.name)

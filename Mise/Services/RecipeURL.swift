@@ -2,11 +2,13 @@ import Foundation
 
 /// One input rule for pasted links, shared text, and service callers.
 enum RecipeURL {
-    static func normalize(_ text: String) -> URL? {
+    static func normalize(_ text: String, allowBareDomain: Bool = true) -> URL? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Extract the first HTTP link or bare domain, including links inside prose.
-        let patterns = [#"https?://[^\s<>\"\u0000-\u001f]+"#,
-                        #"(?i)(?<![@\w/:])(?:www\.)?[a-z0-9](?:[a-z0-9-]*\.)+[a-z]{2,}(?::\d+)?(?:[/?#][^\s<>\"]*)?"#]
+        // Require an explicit web scheme for clipboard suggestions. Manual
+        // imports and shared text can also contain a bare domain.
+        let webLink = #"https?://[^\s<>\"\u0000-\u001f]+"#
+        let bareDomain = #"(?i)(?<![@\w/:])(?:www\.)?[a-z0-9](?:[a-z0-9-]*\.)+[a-z]{2,}(?::\d+)?(?:[/?#][^\s<>\"]*)?"#
+        let patterns = allowBareDomain ? [webLink, bareDomain] : [#"(?<![\w+.-])"# + webLink]
         let ranges = patterns.compactMap { trimmed.range(of: $0, options: [.regularExpression, .caseInsensitive]) }
             .sorted { $0.lowerBound < $1.lowerBound }
         for range in ranges {
