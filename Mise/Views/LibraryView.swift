@@ -30,6 +30,19 @@ struct LibraryView: View {
     @AppStorage("librarySort") private var storedSort: LibrarySort = .newestFirst
     @AppStorage("libraryLayout") private var layout: LibraryLayout = .grid
 
+    #if DEBUG
+    @State private var launchReview: Recipe?
+
+    init() {
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-MiseShowImportReview") {
+            _launchReview = State(initialValue: Self.sampleImport)
+        } else if arguments.contains("-MiseShowImport") {
+            _showImport = State(initialValue: true)
+        }
+    }
+    #endif
+
     var body: some View {
         NavigationStack(path: $navigationPath) {
             GeometryReader { geometry in
@@ -70,6 +83,13 @@ struct LibraryView: View {
             }
             .miseStyle()
             .sheet(isPresented: $showImport) { ImportView() }
+            #if DEBUG
+            .sheet(item: $launchReview) { recipe in
+                RecipeEditView(recipe: recipe) { saved in
+                    Task { await libraryVM.save(saved) }
+                }
+            }
+            #endif
             .sheet(isPresented: $showNewRecipe) {
                 RecipeEditView(recipe: Recipe(title: ""), onSave: { recipe in
                     Task { await libraryVM.save(recipe) }
@@ -668,6 +688,30 @@ struct LibraryView: View {
         .padding(.top, 80)
     }
 }
+
+#if DEBUG
+private extension LibraryView {
+    static let sampleImport = Recipe(
+        title: "Creamy Turkey Marinara",
+        servings: 4,
+        ingredients: [
+            Ingredient(name: "extra-virgin olive oil", quantity: 1, unit: "tablespoon"),
+            Ingredient(name: "ground turkey", quantity: 1, unit: "pound"),
+            Ingredient(name: "whole milk", quantity: 0.5, unit: "cup"),
+            Ingredient(name: "chopped basil", quantity: 0.333333, unit: "cup"),
+            Ingredient(name: "finely grated Parmesan", quantity: 0.33, unit: "cup"),
+            Ingredient(name: "garlic clove finely grated", quantity: 1, unit: ""),
+            Ingredient(name: "kosher salt", quantity: 0, unit: ""),
+            Ingredient(name: "(24-ounce) jar marinara", quantity: 1, unit: "")
+        ],
+        steps: [
+            Step(text: "Heat the olive oil in a skillet. Season the turkey with salt and brown it, breaking it up as it cooks."),
+            Step(text: "Stir in the garlic and marinara. Simmer until the turkey is cooked through."),
+            Step(text: "Stir in the milk, basil and Parmesan and warm gently.")
+        ]
+    )
+}
+#endif
 
 // Pure layout math: each segment gets the same column count at a vertical fold.
 private struct LibraryGridMetrics {

@@ -4,6 +4,46 @@ import WebKit
 
 @MainActor
 final class RecipeImportTests: XCTestCase {
+    func testPasteUsesFirstWebLinkAndPreservesTypedText() {
+        let vm = RecipeImportViewModel()
+        vm.urlText = "  "
+        vm.pasteLinks(["file:///recipe", "Try https://example.com/soup.", "https://example.com/pie"])
+        XCTAssertEqual(vm.urlText, "https://example.com/soup")
+        vm.urlText = "my recipe"
+        vm.pasteLinks(["https://example.com/pie"])
+        XCTAssertEqual(vm.urlText, "my recipe")
+    }
+
+    func testPasteDoesNotKeepStaleImportFeedback() {
+        let vm = RecipeImportViewModel()
+        vm.urlText = "https://example.com/soup"
+        vm.state = .success(Recipe(title: "Soup"), "website")
+        vm.urlText = ""
+        guard case .idle = vm.state else { return XCTFail("Clearing the URL left the old recipe visible") }
+        vm.pasteLinks(["mailto:chef@example.com"])
+        guard case .failure = vm.state else { return XCTFail("Unsupported paste failed silently") }
+        XCTAssertTrue(vm.urlText.isEmpty)
+        vm.pasteLinks(["https://example.com/pie"])
+        guard case .idle = vm.state else { return XCTFail("Valid paste left the old error visible") }
+    }
+
+    func testClipboardWebLinks() {
+        let cases = [
+            "  https://example.com/soup\n": "https://example.com/soup",
+            "Try this (http://example.com/pie).": "http://example.com/pie",
+            "From example.com: https://example.com/cake?a=1&b=2": "https://example.com/cake?a=1&b=2",
+            "https://example.com/one https://example.com/two": "https://example.com/one"
+        ]
+        for (input, expected) in cases {
+            XCTAssertEqual(RecipeURL.normalize(input, allowBareDomain: false)?.absoluteString, expected, input)
+        }
+        for input in ["", "just a recipe", "example.com", "https://", "https:///path",
+                      "ftp://www.example.com", "file:///recipe.txt", "mailto:chef@example.com",
+                      "custom+https://example.com", "https://user:password@example.com"] {
+            XCTAssertNil(RecipeURL.normalize(input, allowBareDomain: false), input)
+        }
+    }
+
     func testURLNormalization() {
         let cases = [
             "  https://example.com/recipe\n": "https://example.com/recipe",
