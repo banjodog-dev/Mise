@@ -47,7 +47,7 @@ nonisolated enum QuantityFormatter {
         switch parsed {
         case .gram, .milliliter:
             // Whole numbers, never fractions.
-            let whole = max(1, Int(quantity.rounded()))
+            let whole = wholeString(max(1, quantity.rounded()))
             return "\(whole) \(abbreviation(parsed, quantity: quantity))"
         case .kilogram, .liter:
             let number = decimalString(quantity, places: 1)

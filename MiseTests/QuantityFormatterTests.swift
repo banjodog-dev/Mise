@@ -108,6 +108,13 @@ final class QuantityFormatterTests: XCTestCase {
         XCTAssertEqual(us(120, "ml"), "120 ml")
     }
 
+    func testPastedQuantityBeyondIntRange() throws {
+        let text = "10000000000000000000"
+        let value = try XCTUnwrap(QuantityFormatter.parseQuantity(text))
+        XCTAssertEqual(us(value, "g"), text + " g")
+        XCTAssertEqual(us(value, "ml"), text + " ml")
+    }
+
     func testUnknownUnitUnchanged() {
         XCTAssertEqual(us(2, "slices"), "2 slices")
         XCTAssertEqual(us(0.5, "large"), "½ large")

@@ -7,6 +7,7 @@ struct RecipeEditView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var categoryVM: CategoryViewModel
     @State private var recipe: Recipe
+    @State private var quantityDrafts: [Ingredient.ID: QuantityDraft] = [:]
     @State private var selectedPhoto: PhotosPickerItem? = nil
     @State private var pickedImageURL: URL? = nil  // temp file from picker
     @State private var showCamera = false
@@ -79,9 +80,12 @@ struct RecipeEditView: View {
 
                 Section("Ingredients") {
                     ForEach($recipe.ingredients) { $ing in
-                        IngredientRow(ingredient: $ing)
+                        IngredientRow(ingredient: $ing, quantityDraft: $quantityDrafts[ing.id])
                     }
-                    .onDelete { recipe.ingredients.remove(atOffsets: $0) }
+                    .onDelete { offsets in
+                        for index in offsets { quantityDrafts[recipe.ingredients[index].id] = nil }
+                        recipe.ingredients.remove(atOffsets: offsets)
+                    }
                     .onMove { recipe.ingredients.move(fromOffsets: $0, toOffset: $1) }
 
                     Button("Add ingredient") {
@@ -137,7 +141,7 @@ struct RecipeEditView: View {
                         onSave(toSave)
                         dismiss()
                     }
-                    .disabled(recipe.title.isEmpty)
+                    .disabled(recipe.title.isEmpty || quantityDrafts.values.contains { $0.value == nil })
                 }
             }
             .toolbar {
@@ -238,21 +242,25 @@ struct RecipeEditView: View {
     }
 }
 
+private struct QuantityDraft {
+    let text: String
+    let value: Double?
+}
+
 private struct IngredientRow: View {
     @Binding var ingredient: Ingredient
-    @State private var quantityDraft: String?
+    @Binding var quantityDraft: QuantityDraft?
     @FocusState private var editingQuantity: Bool
 
     // Keep the user's spelling until focus leaves, but update the recipe on
     // every valid edit so Save also works with the keyboard still open.
     private var quantityText: Binding<String> {
         Binding(
-            get: { quantityDraft ?? QuantityFormatter.fractionString(ingredient.quantity) },
+            get: { quantityDraft?.text ?? QuantityFormatter.fractionString(ingredient.quantity) },
             set: { text in
-                quantityDraft = text
-                if let value = QuantityFormatter.parseQuantity(text) {
-                    ingredient.quantity = value
-                }
+                let value = QuantityFormatter.parseQuantity(text)
+                quantityDraft = QuantityDraft(text: text, value: value)
+                if let value { ingredient.quantity = value }
             }
         )
     }
@@ -263,11 +271,16 @@ private struct IngredientRow: View {
                 .keyboardType(.numbersAndPunctuation)
                 .autocorrectionDisabled()
                 .focused($editingQuantity)
-                .onSubmit { quantityDraft = nil }
+                .onSubmit { editingQuantity = false }
                 .onChange(of: editingQuantity) { _, focused in
-                    if !focused { quantityDraft = nil }
+                    if !focused, quantityDraft?.value != nil { quantityDraft = nil }
                 }
                 .frame(width: 60)
+            if !editingQuantity, let quantityDraft, quantityDraft.value == nil {
+                Image(systemName: "exclamationmark.circle")
+                    .foregroundStyle(.red)
+                    .accessibilityLabel("Invalid quantity")
+            }
             TextField("Unit", text: $ingredient.unit)
                 .frame(width: 60)
             TextField("Name", text: $ingredient.name)

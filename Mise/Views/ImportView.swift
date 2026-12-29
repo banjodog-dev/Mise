@@ -12,12 +12,8 @@ struct ImportView: View {
 
     private enum CopiedLink { case url, text }
 
-    private var urlFieldIsEmpty: Bool {
-        vm.urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
     private var shouldCheckClipboard: Bool {
-        scenePhase == .active && importedRecipe == nil && urlFieldIsEmpty
+        scenePhase == .active && importedRecipe == nil && vm.urlFieldIsEmpty
     }
 
     var body: some View {
@@ -36,7 +32,7 @@ struct ImportView: View {
                             .background(Color(.secondarySystemBackground))
                             .clipShape(RoundedRectangle(cornerRadius: 10))
 
-                        if urlFieldIsEmpty {
+                        if vm.urlFieldIsEmpty {
                             pasteButton.labelStyle(.iconOnly)
                         } else {
                             Button { vm.urlText = "" } label: {
@@ -45,6 +41,7 @@ struct ImportView: View {
                             }
                         }
                     }
+                    .disabled(vm.isImporting)
                     .task(id: shouldCheckClipboard) {
                         copiedLink = nil
                         if shouldCheckClipboard { await checkClipboard() }
@@ -71,7 +68,7 @@ struct ImportView: View {
                     .foregroundStyle(.white)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
-                .disabled(urlFieldIsEmpty || vm.isImporting)
+                .disabled(vm.urlFieldIsEmpty || vm.isImporting)
 
                 // State feedback
                 switch vm.state {
@@ -140,11 +137,11 @@ struct ImportView: View {
         switch copiedLink {
         case .url:
             PasteButton(payloadType: URL.self) { urls in
-                if let url = urls.first { pasteLink(url.absoluteString) }
+                vm.pasteLinks(urls.map(\.absoluteString))
             }
         case .text:
             PasteButton(payloadType: String.self) { strings in
-                if let text = strings.first { pasteLink(text) }
+                vm.pasteLinks(strings)
             }
         case nil:
             EmptyView()
@@ -161,11 +158,6 @@ struct ImportView: View {
                   !matches.isEmpty, !Task.isCancelled {
             copiedLink = .text
         }
-    }
-
-    private func pasteLink(_ text: String) {
-        guard urlFieldIsEmpty, let url = RecipeURL.normalize(text, allowBareDomain: false) else { return }
-        vm.urlText = url.absoluteString
     }
 
     private func sourceName(_ source: String) -> String {
