@@ -100,3 +100,28 @@ extension View {
         }
     }
 }
+
+private extension EnvironmentValues {
+    var misePrefersVerticalToolbar: Bool {
+        if #available(iOS 27.1, *) { return toolbarVerticalEdge != nil }
+        return false
+    }
+}
+
+/// For items in `miseToolbar` only. The edge describes the system's preference,
+/// so a text-only item with automatic placement could still be horizontal.
+struct MiseToolbarButton: View {
+    @Environment(\.misePrefersVerticalToolbar) private var prefersVerticalToolbar
+    let title: LocalizedStringKey
+    let systemImage: String
+    let action: () -> Void
+
+    var body: some View {
+        if prefersVerticalToolbar {
+            Button(title, systemImage: systemImage, action: action)
+                .labelStyle(.iconOnly)
+        } else {
+            Button(title, action: action)
+        }
+    }
+}
