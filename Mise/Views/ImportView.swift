@@ -12,8 +12,8 @@ struct ImportView: View {
 
     private enum CopiedLink { case url, text }
 
-    private var shouldCheckClipboard: Bool {
-        scenePhase == .active && importedRecipe == nil && vm.urlFieldIsEmpty
+    private var clipboardCheckPhase: ScenePhase? {
+        importedRecipe == nil && vm.urlFieldIsEmpty ? scenePhase : nil
     }
 
     var body: some View {
@@ -42,9 +42,14 @@ struct ImportView: View {
                         }
                     }
                     .disabled(vm.isImporting)
-                    .task(id: shouldCheckClipboard) {
-                        copiedLink = nil
-                        if shouldCheckClipboard { await checkClipboard() }
+                    .task(id: clipboardCheckPhase) {
+                        guard let phase = clipboardCheckPhase else {
+                            copiedLink = nil
+                            return
+                        }
+                        // Keep the last result during system alerts and recheck on activation.
+                        guard phase == .active else { return }
+                        await checkClipboard()
                     }
                 }
 
@@ -155,8 +160,8 @@ struct ImportView: View {
         if pasteboard.hasURLs {
             copiedLink = .url
         } else if let matches = try? await pasteboard.detectedPatterns(for: [\.probableWebURL, \.links]),
-                  !matches.isEmpty, !Task.isCancelled {
-            copiedLink = .text
+                  !Task.isCancelled {
+            copiedLink = matches.isEmpty ? nil : .text
         }
     }
 
