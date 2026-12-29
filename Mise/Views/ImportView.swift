@@ -47,8 +47,7 @@ struct ImportView: View {
                             copiedLink = nil
                             return
                         }
-                        // Keep the last result during system alerts and recheck on activation.
-                        guard phase == .active else { return }
+                        // Metadata checks are prompt-free, so also run while a system alert keeps the scene inactive.
                         await checkClipboard()
                     }
                 }
